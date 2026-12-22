@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Build Advisor - interactive preview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --bg:#14141a; --head:#0f0f14; --nav:#101016; --card:#1d1d25; --card-hover:#262631; --card-active:#2b2518;
+  --border:#34343f; --text:#e8e4d8; --muted:#9e9a8f; --gold:#ddbb6b; --gold-dark:#7c6a3a;
+  --ok:#66d973; --warn:#f0b24a; --bad:#e8645a; --track:#0c0c10;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:#0a0a0d; color:var(--text); font:14px/1.4 "Segoe UI",system-ui,sans-serif; min-height:100vh; }
+.demobar { display:flex; gap:14px; align-items:center; padding:10px 20px; background:#16161c; border-bottom:1px solid #2a2a33; flex-wrap:wrap; }
+.demobar b { color:var(--gold); }
+.demobar span { color:var(--muted); font-size:12px; }
+.demobar button, .demobar label { background:#22222b; color:var(--text); border:1px solid #3a3a45; border-radius:6px; padding:5px 12px; cursor:pointer; font:inherit; font-size:12px; }
+.stage { display:flex; justify-content:center; padding:16px 0 30px; }
+#scaler { transform-origin:top left; }
+.win { width:1000px; height:690px; display:flex; flex-direction:column; background:var(--bg); border:1px solid var(--gold-dark); border-radius:6px; overflow:hidden; position:relative; box-shadow:0 20px 60px #000a; transform-origin:top left; }
+.head { height:52px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--head); border-bottom:1px solid var(--border); flex:none; }
+.logo { width:30px; height:30px; border-radius:6px; background:var(--gold); color:#1a1408; font-weight:700; display:grid; place-items:center; }
+.head h3 { margin:0; color:var(--gold); font-size:18px; letter-spacing:.4px; }
+.head .sub { color:var(--muted); font-size:12px; }
+.sp { flex:1; }
+.status { font-size:12px; display:flex; align-items:center; gap:6px; }
+.status i { width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 8px var(--ok); }
+.x { color:var(--muted); font-size:18px; cursor:pointer; }
+.body { flex:1; display:flex; min-height:0; }
+.nav { width:188px; background:var(--nav); border-right:1px solid var(--border); padding:10px 10px; display:flex; flex-direction:column; gap:4px; flex:none; }
+.nav button { display:flex; align-items:center; gap:10px; height:44px; padding:0 12px; background:transparent; border:1px solid transparent; border-radius:6px; color:var(--text); cursor:pointer; font:inherit; text-align:left; position:relative; }
+.nav button .ic { width:22px; text-align:center; color:var(--muted); }
+.nav button:hover { background:var(--card-hover); }
+.nav button.on { background:var(--card-active); border-color:var(--gold-dark); color:var(--gold); }
+.nav button.on .ic { color:var(--gold); }
+.nav .badge { margin-left:auto; }
+.nav .foot { margin-top:auto; font-size:11px; color:var(--muted); padding:6px 4px 0; }
+.main { flex:1; display:flex; flex-direction:column; min-width:0; }
+.ph { display:flex; align-items:center; gap:12px; padding:14px 22px 8px; flex:none; }
+.ph .ico { font-size:30px; color:var(--gold); width:40px; text-align:center; }
+.ph h1 { margin:0; font-size:22px; }
+.ph small { color:var(--muted); }
+.scroll { flex:1; overflow-y:auto; padding:6px 22px 24px; }
+.scroll::-webkit-scrollbar { width:10px; } .scroll::-webkit-scrollbar-thumb { background:#3a3a45; border-radius:5px; }
+.foot-bar { height:28px; border-top:1px solid var(--border); background:var(--head); color:var(--muted); font-size:11px; display:flex; align-items:center; padding:0 16px; flex:none; gap:16px; }
+
+.sec { display:flex; align-items:baseline; gap:12px; margin:18px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--gold-dark); }
+.sec h4 { margin:0; color:var(--gold); font-size:15px; letter-spacing:.8px; text-transform:uppercase; }
+.sec small { color:var(--muted); }
+.sec:first-child { margin-top:4px; }
+.card { background:var(--card); border:1px solid var(--border); border-radius:6px; padding:12px 14px; }
+.card + .card { margin-top:8px; }
+.muted { color:var(--muted); } .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .gold { color:var(--gold); }
+.small { font-size:12px; } .tiny { font-size:11px; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; } .grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+
+.btn { background:var(--card-hover); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:0 16px; height:34px; cursor:pointer; font:inherit; white-space:nowrap; }
+.btn:hover { filter:brightness(1.2); }
+.btn.primary { background:var(--gold); border-color:var(--gold); color:#1a1408; font-weight:600; }
+.btn.ghost { background:transparent; }
+.btn.danger { background:#3a1d1b; border-color:#7a3733; color:#ffb4ac; }
+.btn.sm { height:28px; padding:0 12px; font-size:12px; }
+.btn:disabled { opacity:.4; cursor:not-allowed; filter:none; }
+.chip { background:var(--card); border:1px solid var(--border); border-radius:6px; padding:0 16px; height:32px; cursor:pointer; color:var(--text); font:inherit; }
+.chip:hover { background:var(--card-hover); }
+.chip.on { background:var(--card-active); border-color:var(--gold); color:var(--gold); }
+.chips { display:flex; flex-wrap:wrap; gap:8px; }
+.cardchoice { cursor:pointer; text-align:left; background:var(--card); border:1px solid var(--border); border-radius:6px; padding:12px; color:var(--text); font:inherit; }
+.cardchoice.on { background:var(--card-active); border-color:var(--gold); }
+.cardchoice b { display:block; margin-bottom:2px; } .cardchoice.on b { color:var(--gold); }
+.pill { display:inline-block; border:1px solid currentColor; border-radius:4px; font-size:10px; letter-spacing:.6px; text-transform:uppercase; padding:1px 7px; background:#ffffff0d; }
+.bar { height:18px; background:var(--track); border:1px solid #000a; border-radius:3px; position:relative; overflow:hidden; }
+.bar i { position:absolute; left:0; top:0; bottom:0; background:var(--gold); }
+.bar span { position:absolute; inset:0; text-align:center; font-size:11px; line-height:18px; }
+input[type=text], textarea { background:var(--track); border:1px solid var(--border); border-radius:4px; color:var(--text); font:inherit; padding:7px 10px; outline:none; }
+input[type=text]:focus, textarea:focus { border-color:var(--gold); }
+textarea { width:100%; height:100px; resize:vertical; font-family:Consolas,monospace; font-size:12px; }
+
+table { width:100%; border-collapse:collapse; }
+th { text-align:left; font-size:10px; letter-spacing:.8px; color:var(--muted); font-weight:600; padding:6px 8px; text-transform:uppercase; }
+td { padding:7px 8px; border-top:1px solid #ffffff10; vertical-align:top; }
+tr.diff td { background:#ddbb6b1c; }
+td.num, th.num { text-align:right; }
+.q-epic { color:#b36bff; } .q-leg { color:#f0c53a; } .q-blue { color:#5aa5ff; } .q-green { color:#5fd16a; }
+.tile { text-align:center; } .tile b { display:block; font-size:22px; color:var(--gold); } .tile span { font-size:11px; color:var(--muted); }
+.slot { width:84px; text-align:center; font-size:11px; }
+.slot .sq { width:54px; height:54px; margin:0 auto 4px; border:1px solid var(--gold-dark); border-radius:6px; background:#0c0c10; display:grid; place-items:center; font-size:22px; color:var(--gold); }
+.slot.empty .sq { opacity:.4; } .slot.ult .sq { border-color:var(--gold); box-shadow:0 0 10px #ddbb6b55; }
+.star { padding:10px; border-radius:6px; border:1px solid var(--border); background:var(--card); }
+.star.craft { border-left:3px solid #5fd16a; } .star.war { border-left:3px solid #5aa5ff; } .star.fit { border-left:3px solid #e8645a; }
+.empty-state { text-align:center; padding:50px 20px; } .empty-state .big { font-size:46px; color:var(--gold-dark); }
+
+.modalback { position:absolute; inset:0; background:#000b; display:grid; place-items:center; z-index:50; }
+.modal { width:520px; max-height:80%; overflow:auto; background:#17171e; border:1px solid var(--gold); border-radius:8px; padding:20px; box-shadow:0 0 40px #000; }
+.modal h2 { margin:0 0 10px; color:var(--gold); font-size:18px; }
+.modal .btns { margin-top:16px; display:flex; justify-content:flex-end; gap:10px; }
+.toast { position:absolute; left:50%; bottom:46px; transform:translateX(-50%); background:#1d1d25; border:1px solid var(--gold); border-radius:6px; padding:9px 18px; z-index:60; animation:fade .25s; max-width:80%; }
+.toast.ok { border-color:var(--ok); } .toast.bad { border-color:var(--bad); } .toast.warn { border-color:var(--warn); }
+@keyframes fade { from { opacity:0; margin-bottom:-8px; } }
+.spin { display:inline-block; width:14px; height:14px; border:2px solid var(--gold-dark); border-top-color:var(--gold); border-radius:50%; animation:sp 1s linear infinite; vertical-align:-2px; }
+@keyframes sp { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="demobar">
+  <b>AI Build Advisor - interactive preview</b>
+  <span>Everything here is clickable. Sample data only, no game or AI connected.</span>
+  <span class="sp"></span>
+  <label><input type="checkbox" id="combat"> Simulate "in combat"</label>
+  <button id="reset">Reset demo</button>
+</div>
+<div class="stage"><div id="scaler"><div class="win" id="win"></div></div></div>
+
+<script>
+// ---------------------------------------------------------------- data
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+
+const PAGES = [
+  ["advisor", "Advisor", "\u2756", "Set your goal and let the AI review your build"],
+  ["character", "Character", "\u263A", "Attributes, combat stats and buffs"],
+  ["gear", "Gear & Sets", "\u2694", "Equipped items, traits and set bonuses"],
+  ["skills", "Skills", "\u2605", "Action bars, skill lines and passives"],
+  ["champion", "Champion", "\u2726", "Slotted champion stars"],
+  ["advice", "AI Advice", "\u2709", "Personalized recommendations for your goal"],
+  ["compare", "Compare", "\u21C4", "Your current build next to the recommended one"],
+  ["builds", "Builds", "\u2750", "Save your builds, equip them again, import and export"],
+  ["versus", "Build Compare", "\u2696", "Two saved or imported builds side by side - no AI needed"],
+];
+
+const SLOT_LABEL = { head: "Head", shoulders: "Shoulders", chest: "Chest", hands: "Hands", waist: "Waist", legs: "Legs", feet: "Feet", neck: "Neck", ring1: "Ring", ring2: "Ring", mainHand: "Main hand", offHand: "Off hand", backupMain: "Backup main", backupOff: "Backup off" };
+const SLOT_ORDER = Object.keys(SLOT_LABEL);
+const G = (name, type, set, trait, ench, stat, q = "q-leg") => ({ name, type, set, trait, ench, stat, q });
+const SET_BONUS = {
+  "Kinras's Wrath": ["(2) Adds 657 Weapon and Spell Damage", "(3) Adds 129 Weapon Damage", "(4) Adds 129 Weapon Damage", "(5) Stack Kinra's Wrath on hit, up to 5, for bonus damage"],
+  "Deadly Strike": ["(2) Adds 657 Weapon and Spell Damage", "(3) Adds 129 Weapon Damage", "(4) Adds 129 Weapon Damage", "(5) Poisons deal more damage and apply faster"],
+  "Slimecraw": ["(1) Adds 1096 Weapon Damage", "(2) Poison Resistance reduction on enemies"],
+  "Pirate Skeleton": ["(1) Adds 1096 Health", "(2) Block mitigation increased"],
+};
+const BASE = {
+  cls: "Dragonknight", level: 50, cp: 1850,
+  gear: {
+    head: G("Kinra's Wrath Helmet", "Heavy", "Kinras's Wrath", "Divines", "Glyph of Magicka", "Armor 3,141"),
+    shoulders: G("Kinra's Wrath Pauldrons", "Heavy", "Kinras's Wrath", "Divines", "Glyph of Health", "Armor 2,914"),
+    chest: G("Kinra's Wrath Cuirass", "Heavy", "Kinras's Wrath", "Divines", "Glyph of Health", "Armor 3,400"),
+    hands: G("Deadly Strike Gauntlets", "Medium", "Deadly Strike", "Sturdy", "Glyph of Health", "Armor 2,011", "q-epic"),
+    waist: G("Deadly Strike Belt", "Medium", "Deadly Strike", "Divines", "Glyph of Health", "Armor 1,980", "q-epic"),
+    legs: G("Deadly Strike Greaves", "Medium", "Deadly Strike", "Divines", "Glyph of Health", "Armor 3,200", "q-epic"),
+    feet: G("Kinra's Wrath Boots", "Heavy", "Kinras's Wrath", "", "", "Armor 2,801"),
+    neck: G("Kinra's Wrath Necklace", "Jewelry", "Kinras's Wrath", "Bloodthirsty", "Glyph of Weapon Damage", "Spell Dmg 1,096"),
+    ring1: G("Pirate Skeleton Ring", "Jewelry", "Pirate Skeleton", "Infused", "Glyph of Weapon Damage", "Weapon Dmg 1,096"),
+    ring2: G("Pirate Skeleton Ring", "Jewelry", "Pirate Skeleton", "Infused", "Glyph of Weapon Damage", "Weapon Dmg 1,096"),
+    mainHand: G("Slimecraw Dagger", "Dagger", "Slimecraw", "Sharpened", "Flame Enchantment 12/40", "Weapon Power 1,362"),
+    offHand: G("Slimecraw Dagger", "Dagger", "Slimecraw", "Nirnhoned", "Berserker Enchantment 30/40", "Weapon Power 1,362"),
+    backupMain: G("Master Two-Handed Sword", "Greatsword", "", "Decisive", "Absorb Stamina", "Weapon Power 1,300", "q-blue"),
+  },
+  front: { 3: "Molten Whip", 4: "Barbed Trap", 5: "Flames of Oblivion", 6: "Engulfing Flames", 7: "Noxious Breath", 8: "Dragonknight Standard" },
+  back: { 3: "Burning Talons", 4: "Venomous Claw", 5: "Stone Giant", 6: "Fiery Grip", 7: "Deep Breath", 8: "Dragon Leap" },
+  champ: { 1: "Steed's Blessing", 2: "Professional Upkeep", 5: "Exploiter", 6: "Backstabber", 7: "Fortune's Favor", 9: "Boundless Vitality", 10: "Hero's Vigor", 11: "Juggernaut" },
+};
+const OWNED_SKILLS = ["Ash Cloud", "Barbed Trap", "Molten Whip", "Flames of Oblivion", "Engulfing Flames", "Noxious Breath", "Burning Talons", "Venomous Claw", "Stone Giant", "Fiery Grip", "Deep Breath"];
+const STAR_OK = ["Steed's Blessing", "Eye of the Mage", "Exploiter", "Fortune's Favor", "Boundless Vitality"];
+const ACTIONS = [
+  { type: "slotSkill", bar: "front", slot: 4, name: "Ash Cloud" },
+  { type: "slotChampion", slot: 8, name: "Eye of the Mage" },
+  { type: "slotChampion", slot: 9, name: "Hardy" },
+  { type: "slotSkill", bar: "back", slot: 3, name: "Not A Skill" },
+  { type: "slotChampion", slot: 1, name: "Steed's Blessing" },
+];
+const SUGGESTIONS = [
+  { cat: "sets", pri: "high", title: "Replace Deadly Strike with a damage set", cur: "Deadly Strike (5)", rec: "Pirate Skeleton + Slimecraw swap", why: "Deadly Strike only helps poison builds. Your rotation is mostly flame, so the 5-piece is mostly wasted." },
+  { cat: "enchants", pri: "high", title: "Missing enchantment on Boots", cur: "No enchantment", rec: "Glyph of Weapon Damage", why: "An empty glyph slot is free damage you are not using." },
+  { cat: "traits", pri: "medium", title: "Researched trait on Boots", cur: "No trait", rec: "Divines", why: "Divines raises Mundus Stone value and costs nothing if you have it researched." },
+  { cat: "skills", pri: "medium", title: "Swap Barbed Trap for Ash Cloud", cur: "Barbed Trap", rec: "Ash Cloud", why: "Ash Cloud gives you the damage-over-time you are missing in front bar." },
+  { cat: "champion", pri: "medium", title: "Slot Eye of the Mage", cur: "Slot Warfare 4: empty", rec: "Eye of the Mage", why: "A free Warfare slot that increases your damage on open fights." },
+  { cat: "food", pri: "low", title: "Use damage food instead of health food", cur: "Health food", rec: "Jewels of Mara stew", why: "Your health is already high for your goal. Convert it into damage." },
+];
+const STATS = [
+  ["Weapon Damage", 4120, 4560], ["Spell Damage", 1180, 1180], ["Max Stamina", 32100, 33900],
+  ["Max Health", 31200, 31200], ["Critical Chance", 4000, 4350], ["Penetration", 6200, 7400],
+];
+const BUFFS = ["Boon: The Warrior", "Jewels of Mara stew", "Major Resolve", "Major Brutality", "Minor Berserk"];
+const PASSIVES = [["Dragonknight - Ardent Flame", "Combustion, Warmth, Searing Strike"], ["Dragonknight - Draconic Power", "Battle Roar, Dragon Blood"], ["Weapon - Dual Wield", "Slaughter, Controlled Fury"], ["Armor - Heavy Armor", "Resolve, Constitution"]];
+
+// ---------------------------------------------------------------- state
+const seedBuilds = () => {
+  const a = clone(BASE); a.name = "Trial DPS"; a.saved = Date.now() - 86400000 * 3;
+  a.front[4] = "Ash Cloud"; a.champ[8] = "Eye of the Mage";
+  a.gear.feet = G("Kinra's Wrath Boots", "Heavy", "Kinras's Wrath", "Divines", "Glyph of Weapon Damage", "Armor 2,801");
+  const b = clone(BASE); b.name = "Vet Dungeon Tank"; b.saved = Date.now() - 86400000 * 9;
+  b.gear.mainHand = G("Pirate Skeleton Shield", "Shield", "Pirate Skeleton", "Reinforced", "Glyph of Health", "Armor 3,300");
+  b.front = { 3: "Molten Whip", 4: "Stone Giant", 5: "Fiery Grip", 6: "Barbed Trap", 7: "Noxious Breath", 8: "Dragonknight Standard" };
+  b.champ = { 1: "Steed's Blessing", 5: "Backstabber", 9: "Boundless Vitality", 10: "Hero's Vigor", 11: "Juggernaut", 12: "Hardy" };
+  return [a, b];
+};
+let S;
+const fresh = () => S = {
+  page: "advisor", prefs: { goal: "dps", content: "trial", level: "moderate" }, status: "idle", unseen: false,
+  filter: "all", hideDone: false, done: {}, why: {},
+  cur: clone(BASE), analysed: clone(BASE), undo: null, builds: seedBuilds(),
+  vsA: null, vsB: "@current", msg: null, name: "My build", code: "", modal: null, toast: null,
+};
+fresh();
+const inCombat = () => $("#combat").checked;
+
+// ---------------------------------------------------------------- helpers
+const sec = (t, sub) => `<div class="sec"><h4>${esc(t)}</h4>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`;
+const pill = (t, c = "muted") => `<span class="pill ${c}">${esc(t)}</span>`;
+const bar = (ratio, caption, color) => `<div class="bar"><i style="width:${Math.max(0, Math.min(1, ratio)) * 100}%;${color ? `background:${color}` : ""}"></i><span>${esc(caption || "")}</span></div>`;
+const ago = t => { const d = Math.floor((Date.now() - t) / 86400000); return d <= 0 ? "just now" : d + " days ago"; };
+const num = n => typeof n === "number" ? n.toLocaleString("en-US") : "-";
+const slotName = s => s === 8 ? "Ultimate" : "Skill " + (s - 2);
+const champSlot = s => ["Craft", "Warfare", "Fitness"][Math.ceil(s / 4) - 1] + " " + ((s - 1) % 4 + 1);
+const champCls = s => s <= 4 ? "craft" : s <= 8 ? "war" : "fit";
+const gearText = i => i ? [i.name, i.type, i.set, i.trait, i.ench].filter(Boolean).join(" | ") : null;
+
+// ---------------------------------------------------------------- compare engine (mirrors Builds.lua)
+function compareBuilds(a, b) {
+  const r = { gear: [], sets: [], front: [], back: [], champ: [], diff: 0 };
+  const add = (list, label, x, y) => { const same = x === y; if (!same) r.diff++; list.push({ label, a: x, b: y, same }); };
+  SLOT_ORDER.forEach(s => { if (a.gear[s] || b.gear[s]) add(r.gear, SLOT_LABEL[s], gearText(a.gear[s]), gearText(b.gear[s])); });
+  const sets = o => { const m = {}; Object.values(o.gear).forEach(i => { if (i && i.set) m[i.set] = (m[i.set] || 0) + 1; }); return m; };
+  const sa = sets(a), sb = sets(b);
+  [...new Set([...Object.keys(sa), ...Object.keys(sb)])].sort().forEach(n => add(r.sets, n, sa[n] ? sa[n] + " pieces" : null, sb[n] ? sb[n] + " pieces" : null));
+  ["front", "back"].forEach(k => { for (let s = 3; s <= 8; s++) if (a[k][s] || b[k][s]) add(r[k], slotName(s), a[k][s] || null, b[k][s] || null); });
+  for (let s = 1; s <= 12; s++) if (a.champ[s] || b.champ[s]) add(r.champ, champSlot(s), a.champ[s] || null, b.champ[s] || null);
+  return r;
+}
+function planActions(actions) {
+  return actions.map(a => {
+    const e = { ...a, group: a.type === "slotChampion" ? "Champion" : a.bar === "front" ? "Front bar" : "Back bar" };
+    if (a.type === "slotSkill") {
+      e.from = S.cur[a.bar][a.slot] || "";
+      if (!OWNED_SKILLS.includes(a.name)) { e.status = "skip"; e.note = "not purchased or not found"; }
+      else e.status = e.from === a.name ? "same" : "change";
+    } else {
+      e.from = S.cur.champ[a.slot] || "";
+      if (!STAR_OK.includes(a.name)) { e.status = "skip"; e.note = "not enough points in this star"; }
+      else e.status = e.from === a.name ? "same" : "change";
+    }
+    return e;
+  });
+}
+const planLine = e => {
+  const where = `${e.group} - ${e.type === "slotChampion" ? champSlot(e.slot) : slotName(e.slot)}`;
+  if (e.status === "change") return `<div class="ok">${esc(where)}: ${esc(e.from || "empty")} &nbsp;&gt;&nbsp; ${esc(e.name)}</div>`;
+  if (e.status === "same") return `<div class="muted">${esc(where)}: ${esc(e.name)} (already set)</div>`;
+  return `<div class="warn">${esc(where)}: ${esc(e.name)} (${esc(e.note)})</div>`;
+};
+const pending = plan => plan.filter(e => e.status === "change");
+
+// ---------------------------------------------------------------- pages
+function pAdvisor() {
+  const P = S.prefs;
+  const choice = (key, items) => `<div class="grid${items.length}">${items.map(([id, t, d]) => `<button class="cardchoice ${P[key] === id ? "on" : ""}" data-act="pref" data-k="${key}" data-v="${id}"><b>${t}</b><span class="muted small">${d}</span></button>`).join("")}</div>`;
+  const busy = S.status === "analyzing";
+  return `${sec("1  What is your goal?")}${choice("goal", [["dps", "Damage", "Maximum damage output"], ["tank", "Tank", "Survive and hold threat"], ["healer", "Healer", "Keep the group alive"], ["hybrid", "Hybrid", "A bit of everything"]])}
+  ${sec("2  Where will you play?")}<div class="chips">${[["trial", "Trial"], ["dungeon", "Dungeon"], ["arena", "Arena"], ["overland", "Overland"], ["pvp", "PvP"]].map(([id, t]) => `<button class="chip ${P.content === id ? "on" : ""}" data-act="pref" data-k="content" data-v="${id}">${t}</button>`).join("")}</div>
+  ${sec("3  How much may change?")}${choice("level", [["minor", "Fine-tune", "Keep everything, small swaps only"], ["moderate", "Rework", "Swap a set or a few skills"], ["full", "Full rebuild", "Anything goes"]])}
+  <div style="margin-top:20px" class="row">
+    <button class="btn primary" style="height:42px;min-width:230px" data-act="analyze" ${busy ? "disabled" : ""}>${busy ? '<span class="spin"></span>&nbsp; Analyzing...' : "Analyze my build"}</button>
+    <span class="muted small">${busy ? "The companion is sending your build to the AI..." : S.status === "done" ? "Done - results are in AI Advice." : "The companion app sends your build to the AI."}</span>
+  </div>`;
+}
+function pCharacter() {
+  const attr = (n, v, max, c) => `<div style="margin-bottom:8px"><div class="small muted">${n}</div>${bar(v / max, num(v) + " pts", c)}</div>`;
+  return `${sec("Identity")}<div class="card"><b class="gold" style="font-size:17px">Ahriman the Ash</b> <span class="muted">- ${S.cur.cls}, Level ${S.cur.level}, CP ${num(S.cur.cp)}</span><div class="small muted">High Elf - Aldmeri Dominion</div></div>
+  ${sec("Attributes")}<div class="card">${attr("Magicka", 12, 64, "#5aa5ff")}${attr("Health", 18, 64, "#e8645a")}${attr("Stamina", 34, 64, "#5fd16a")}</div>
+  ${sec("Combat stats")}<div class="grid3">${STATS.map(s => `<div class="card tile" style="margin:0"><b>${num(s[1])}</b><span>${s[0]}</span></div>`).join("")}</div>
+  ${sec("Active buffs")}<div class="card chips">${BUFFS.map(b => pill(b, b.startsWith("Boon") ? "gold" : "ok")).join("")}</div>`;
+}
+function pGear() {
+  const g = S.cur.gear, items = SLOT_ORDER.filter(s => g[s]).map(s => [s, g[s]]);
+  const w = t => items.filter(([s, i]) => i.type === t && !["neck", "ring1", "ring2"].includes(s)).length;
+  const missing = items.filter(([, i]) => !i.trait || !i.ench).length;
+  const setMap = {}; items.forEach(([, i]) => { if (i.set) setMap[i.set] = (setMap[i.set] || 0) + 1; });
+  return `<div class="grid4">
+    <div class="card tile" style="margin:0"><b>${w("Heavy")} / ${w("Medium")} / ${w("Light")}</b><span>Heavy / Medium / Light</span></div>
+    <div class="card tile" style="margin:0"><b>${Object.keys(setMap).length}</b><span>Active sets</span></div>
+    <div class="card tile" style="margin:0"><b>${num(14250)}</b><span>Total armor rating</span></div>
+    <div class="card tile" style="margin:0"><b class="${missing ? "warn" : "ok"}">${missing}</b><span>Missing trait / enchant</span></div></div>
+  ${sec("Equipped items", items.length + " items")}
+  <div class="card" style="padding:4px 8px"><table><tr><th>Slot</th><th>Item</th><th>Type</th><th>Trait</th><th>Enchantment</th><th>Stats</th></tr>
+  ${items.map(([s, i]) => `<tr><td class="muted">${SLOT_LABEL[s]}</td><td class="${i.q}"><b>${esc(i.name)}</b><div class="tiny muted">${esc(i.set || "No set")}</div></td><td>${esc(i.type)}</td><td>${i.trait ? esc(i.trait) : '<span class="warn">none</span>'}</td><td>${i.ench ? esc(i.ench) : '<span class="warn">none</span>'}</td><td class="small">${esc(i.stat)}</td></tr>`).join("")}</table></div>
+  ${sec("Sets", "Active bonuses in green")}
+  ${Object.entries(setMap).map(([n, c]) => { const max = (n === "Slimecraw" || n === "Pirate Skeleton") ? 2 : 5; const lines = SET_BONUS[n] || []; return `<div class="card"><div class="row"><b>${esc(n)}</b><span class="muted small">${c} of ${max}</span><span class="sp"></span><div style="width:180px">${bar(c / max, c + "/" + max, c >= max ? "var(--ok)" : "")}</div></div>${lines.map(l => { const req = +(l.match(/^\((\d)\)/) || [])[1]; return `<div class="small ${req <= c ? "ok" : "muted"}">${esc(l)}</div>`; }).join("")}</div>`; }).join("")}`;
+}
+function pSkills() {
+  const barHtml = (title, o) => `${sec(title)}<div class="card row" style="gap:6px;justify-content:space-between">${[3, 4, 5, 6, 7, 8].map(s => `<div class="slot ${o[s] ? "" : "empty"} ${s === 8 ? "ult" : ""}"><div class="sq">${o[s] ? "\u2736" : "+"}</div>${esc(o[s] || "Empty")}<div class="tiny muted">${slotName(s)}</div></div>`).join("")}</div>`;
+  return barHtml("Front bar", S.cur.front) + barHtml("Back bar", S.cur.back) + sec("Skill lines and passives") + PASSIVES.map(p => `<div class="card"><b class="gold">${p[0]}</b><div class="small muted">${p[1]}</div></div>`).join("");
+}
+function pChampion() {
+  const col = (title, from, cls) => `<div><div class="gold" style="margin-bottom:6px"><b>${title}</b></div>${[0, 1, 2, 3].map(k => { const s = from + k, n = S.cur.champ[s]; return `<div class="star ${cls}" style="margin-bottom:6px"><div class="tiny muted">${champSlot(s)}</div>${n ? esc(n) : '<span class="muted">Empty</span>'}</div>`; }).join("")}</div>`;
+  return `${sec("Champion bar", num(S.cur.cp) + " points")}<div class="grid3">${col("Craft", 1, "craft")}${col("Warfare", 5, "war")}${col("Fitness", 9, "fit")}</div>`;
+}
+function pAdvice() {
+  if (S.status !== "done") return `<div class="card empty-state"><div class="big">\u2709</div><h3>${S.status === "analyzing" ? "Analysis in progress" : "No analysis yet"}</h3><div class="muted">${S.status === "analyzing" ? "Your results show up here in a moment." : "Run an analysis from the Advisor page first."}</div><br><button class="btn primary" data-act="go" data-v="advisor">Go to Advisor</button></div>`;
+  const cats = ["all", ...new Set(SUGGESTIONS.map(s => s.cat))];
+  const list = SUGGESTIONS.map((s, i) => ({ ...s, i })).filter(s => (S.filter === "all" || s.cat === S.filter) && !(S.hideDone && S.done[s.i]));
+  const done = Object.values(S.done).filter(Boolean).length;
+  return `<div class="card"><b class="gold">Stamina Dragonknight DPS</b><div class="small" style="margin-top:4px">Solid base. Fix the empty enchant, drop the wasted set bonus and use the free champion slot for the biggest damage gain. Estimated gain +11% damage.</div><div class="tiny muted" style="margin-top:6px">OpenRouter - gpt-4o-mini - 1,620 tokens - $0.004</div></div>
+  ${sec("Suggestions", done + " of " + SUGGESTIONS.length + " applied")}
+  <div class="row" style="margin-bottom:10px"><div class="chips">${cats.map(c => `<button class="chip ${S.filter === c ? "on" : ""}" data-act="filter" data-v="${c}">${c[0].toUpperCase() + c.slice(1)}</button>`).join("")}</div><span class="sp"></span><label class="small muted"><input type="checkbox" data-act="hideDone" ${S.hideDone ? "checked" : ""}> Hide done</label></div>
+  ${list.map(s => `<div class="card" style="border-left:3px solid ${s.pri === "high" ? "var(--bad)" : s.pri === "medium" ? "var(--warn)" : "var(--muted)"};${S.done[s.i] ? "opacity:.55" : ""}">
+    <div class="row"><label style="cursor:pointer"><input type="checkbox" data-act="done" data-v="${s.i}" ${S.done[s.i] ? "checked" : ""}> <b>${esc(s.title)}</b></label><span class="sp"></span>${pill(s.pri, s.pri === "high" ? "bad" : s.pri === "medium" ? "warn" : "muted")} ${pill(s.cat, "gold")}</div>
+    <div class="small" style="margin:6px 0 4px"><span class="muted">${esc(s.cur)}</span> &nbsp;&rarr;&nbsp; <span class="ok">${esc(s.rec)}</span></div>
+    <div class="small muted">${esc(s.why)}</div>
+    <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-act="why" data-v="${s.i}">Why?</button><button class="btn ghost sm" data-act="alt" data-v="${s.i}">Alternative?</button></div>
+    ${S.why[s.i] ? `<div class="small" style="margin-top:8px;padding:8px;background:#0c0c10;border-radius:4px">${S.why[s.i] === "loading" ? '<span class="spin"></span> Asking the AI...' : esc(S.why[s.i])}</div>` : ""}</div>`).join("") || '<div class="muted">Nothing matches this filter.</div>'}`;
+}
+function pCompare() {
+  if (S.status !== "done") return `<div class="card empty-state"><div class="big">\u21C4</div><h3>Nothing to compare yet</h3><div class="muted">Run an analysis first. This tab then shows your build next to the recommended one.</div><br><button class="btn primary" data-act="go" data-v="advisor">Go to Advisor</button></div>`;
+  const applied = S.cur.front[4] === "Ash Cloud" && S.cur.champ[8] === "Eye of the Mage";
+  const diff = compareBuilds(S.analysed, S.cur), plan = planActions(ACTIONS), pend = pending(plan);
+  const since = [["Gear", diff.gear], ["Sets", diff.sets], ["Front bar", diff.front], ["Back bar", diff.back], ["Champion", diff.champ]].map(([t, rows]) => ({ t, rows: rows.filter(r => !r.same) })).filter(x => x.rows.length);
+  return `${sec("Stats: before and after", "After values are rough AI estimates")}
+  <div class="card" style="padding:4px 8px"><table><tr><th>Stat</th><th class="num">Before</th><th class="num">Now</th><th class="num">After (est.)</th><th class="num">Change</th></tr>
+  ${STATS.map(([n, b, a]) => { const d = a - b, now = applied ? a : b; return `<tr><td class="muted">${n}</td><td class="num">${num(b)}</td><td class="num ${applied && d ? "ok" : ""}">${num(now)}</td><td class="num">${num(a)}</td><td class="num ${d > 0 ? "ok" : "muted"}">${d ? "+" + num(d) + " (" + (d / b * 100).toFixed(1) + "%)" : "="}</td></tr>`; }).join("")}</table></div>
+  ${sec("Changed since the analysis", "Compared with the build that was sent to the AI")}
+  <div class="card">${since.length ? since.map(x => `<div class="gold small"><b>${x.t}</b></div>${x.rows.map(r => `<div class="small"><span class="ok">+ ${esc(r.b || "(empty)")}</span> <span class="bad"> - ${esc(r.a || "(empty)")}</span></div>`).join("")}`).join("") : '<span class="muted">No changes yet - your build is the same as when it was analyzed.</span>'}</div>
+  ${sec("Apply to your character", "Skill bars and champion stars suggested by the AI")}
+  <div class="card">${plan.map(planLine).join("")}<div class="tiny muted" style="margin-top:8px">Only skills you own and stars with enough points can be applied. Gear, sets and points spending stay manual.</div></div>
+  <div class="row" style="margin-top:10px"><button class="btn primary" style="height:38px" data-act="apply" ${pend.length ? "" : "disabled"}>Apply ${pend.length} changes to my character</button>${S.undo ? '<button class="btn ghost" style="height:38px" data-act="undo">Undo last apply</button>' : ""}<span class="small muted">You will be asked to confirm twice.</span></div>
+  ${sec("Changes: current to recommended", Object.values(S.done).filter(Boolean).length + " of " + SUGGESTIONS.length + " suggestions applied")}
+  ${SUGGESTIONS.map((s, i) => `<div class="card row"><span style="width:20px">${S.done[i] ? '<span class="ok">\u2714</span>' : "\u25CB"}</span><div style="flex:1"><b>${esc(s.title)}</b><div class="small"><span class="muted">${esc(s.cur)}</span> &rarr; <span class="ok">${esc(s.rec)}</span></div></div>${pill(s.pri, s.pri === "high" ? "bad" : s.pri === "medium" ? "warn" : "muted")}</div>`).join("")}`;
+}
+function buildCard(b, i) {
+  const sets = [...new Set(Object.values(b.gear).filter(Boolean).map(g => g.set).filter(Boolean))].join(", ") || "none";
+  const names = o => Object.keys(o).sort().map(k => o[k]).join(", ") || "none";
+  return `<div class="card"><div class="row"><b class="gold" style="font-size:16px">${esc(b.name)}</b><span class="sp"></span><span class="small muted">${esc(b.cls)} - Level ${b.level} - CP ${num(b.cp)} - ${ago(b.saved)}</span></div>
+  <div class="small" style="margin:6px 0"><div><span class="muted">Sets:</span> ${esc(sets)}</div><div><span class="muted">Front bar:</span> ${esc(names(b.front))}</div><div><span class="muted">Back bar:</span> ${esc(names(b.back))}</div><div><span class="muted">Champion:</span> ${esc(names(b.champ))}</div></div>
+  <div class="row"><button class="btn primary sm" data-act="equip" data-v="${i}">Equip skills &amp; stars</button><button class="btn sm" data-act="vs" data-v="${i}">Compare with...</button><button class="btn sm" data-act="update" data-v="${i}">Update</button><button class="btn sm" data-act="export" data-v="${i}">Export</button><button class="btn danger sm" data-act="delete" data-v="${i}">Delete</button></div></div>`;
+}
+function pBuilds() {
+  const m = S.msg ? `<div class="${S.msg.c} small" style="margin:8px 0">${esc(S.msg.t)}</div>` : "";
+  return `${sec("Save current build", S.builds.length + " of 12 slots used")}
+  <div class="row"><input type="text" id="bname" value="${esc(S.name)}" maxlength="60" style="width:330px"><button class="btn primary" data-act="save">Save build</button></div>${m}
+  ${sec("Saved builds", "Equip puts skills and stars back on your character")}
+  ${S.builds.map(buildCard).join("") || '<div class="muted">No saved builds yet. Name your current build above and press Save.</div>'}
+  <div class="tiny muted" style="margin-top:6px">Equipping only changes skill bars and champion stars you already own. Gear is not equipped for you.</div>
+  ${sec("Import and export", "Share builds as text")}
+  <div class="small muted" style="margin-bottom:6px">Export fills this box with a code you can send to a friend. To import, paste one or several codes (or a JSON build list) here and press Import.</div>
+  <textarea id="codebox" spellcheck="false">${esc(S.code)}</textarea>
+  <div class="row" style="margin-top:8px"><button class="btn primary" data-act="import">Import builds</button><button class="btn" data-act="exportAll" ${S.builds.length ? "" : "disabled"}>Export all</button><button class="btn ghost" data-act="clear">Clear</button><button class="btn ghost" data-act="go" data-v="versus">Compare two builds</button></div>`;
+}
+function pVersus() {
+  if (!S.builds.length) return `<div class="card empty-state"><div class="big">\u2750</div><h3>No saved builds yet</h3><div class="muted">Save your current build, or import builds from friends, on the Builds page.</div><br><button class="btn primary" data-act="go" data-v="builds">Go to Builds</button></div>`;
+  const items = [{ id: "@current", n: "Current character" }, ...S.builds.map(b => ({ id: b.name, n: b.name }))];
+  const ok = id => items.some(x => x.id === id);
+  if (!ok(S.vsA)) S.vsA = S.builds[0].name;
+  if (!ok(S.vsB) || S.vsB === S.vsA) S.vsB = (S.builds[1] && S.builds[1].name) || "@current";
+  if (S.vsB === S.vsA) S.vsB = "@current";
+  const get = id => id === "@current" ? { ...clone(S.cur), name: "Current character", saved: Date.now() } : S.builds.find(b => b.name === id);
+  const a = get(S.vsA), b = get(S.vsB), d = compareBuilds(a, b);
+  const chips = (key, sel) => `<div class="chips">${items.map(x => `<button class="chip ${sel === x.id ? "on" : ""}" data-act="vsPick" data-k="${key}" data-v="${esc(x.id)}">${esc(x.n)}</button>`).join("")}</div>`;
+  const table = (title, rows) => `${sec(title)}${rows.length ? `<div class="card" style="padding:4px 8px"><table><tr><th style="width:110px"></th><th>A: ${esc(a.name)}</th><th>B: ${esc(b.name)}</th></tr>${rows.map(r => `<tr class="${r.same ? "" : "diff"}"><td class="muted small">${esc(r.label)}</td><td class="small ${r.a ? "" : "muted"}">${esc(r.a || "empty")}</td><td class="small ${r.b ? "" : "muted"}">${esc(r.b || "empty")}</td></tr>`).join("")}</table></div>` : '<div class="muted small">Nothing here in either build.</div>'}`;
+  return `${sec("Build A", "The build you start from")}${chips("A", S.vsA)}${sec("Build B", "The build you compare it with")}${chips("B", S.vsB)}
+  ${sec("Summary")}<div class="card"><div class="small"><b class="gold">A: ${esc(a.name)}</b> - ${esc(a.cls)}, Level ${a.level}, CP ${num(a.cp)}</div><div class="small"><b class="gold">B: ${esc(b.name)}</b> - ${esc(b.cls)}, Level ${b.level}, CP ${num(b.cp)}</div>
+  <div style="margin-top:8px">${d.diff ? `<b class="gold">${d.diff} ${d.diff === 1 ? "difference" : "differences"}</b>` : '<b class="ok">These builds are identical.</b>'}</div></div>
+  <div class="row" style="margin-top:8px"><button class="btn sm" data-act="equipName" data-v="${esc(S.vsA)}">Equip skills &amp; stars of A</button><button class="btn sm" data-act="equipName" data-v="${esc(S.vsB)}">Equip skills &amp; stars of B</button></div>
+  ${table("Gear", d.gear)}${table("Sets", d.sets)}${table("Front bar", d.front)}${table("Back bar", d.back)}${table("Champion", d.champ)}`;
+}
+const RENDER = { advisor: pAdvisor, character: pCharacter, gear: pGear, skills: pSkills, champion: pChampion, advice: pAdvice, compare: pCompare, builds: pBuilds, versus: pVersus };
+
+// ---------------------------------------------------------------- shell
+function badgeFor(id) {
+  if (id === "advice") { if (S.unseen) return pill("New", "ok"); if (S.status === "analyzing") return pill("Wait", "warn"); }
+  return "";
+}
+function render() {
+  const old = $(".scroll"), keep = old ? old.scrollTop : 0, samePage = render.last === S.page;
+  const def = PAGES.find(p => p[0] === S.page);
+  $("#win").innerHTML = `<div class="head"><div class="logo">AI</div><div><h3>AI Build Advisor</h3><div class="sub">Your personal ESO theorycrafter, powered by AI</div></div><span class="sp"></span><span class="status"><i></i> Companion connected</span><span class="x" data-act="close">\u2715</span></div>
+  <div class="body"><div class="nav">${PAGES.map(([id, t, ic]) => `<button class="${S.page === id ? "on" : ""}" data-act="go" data-v="${id}"><span class="ic">${ic}</span>${t}<span class="badge">${badgeFor(id)}</span></button>`).join("")}<div class="foot">v0.1.0 - /aiba for commands</div></div>
+  <div class="main"><div class="ph"><div class="ico">${def[2]}</div><div><h1>${def[1]}</h1><small>${def[3]}</small></div><span class="sp"></span>${["character", "gear", "skills", "champion"].includes(S.page) ? '<button class="btn ghost sm" data-act="refresh">Refresh</button>' : ""}</div>
+  <div class="scroll">${RENDER[S.page]()}</div><div class="foot-bar"><span>${S.status === "done" ? "Last analysis: just now" : "No analysis yet"}</span><span class="sp"></span><span>Press Esc to close popups</span></div></div></div>
+  ${S.modal ? `<div class="modalback"><div class="modal"><h2>${esc(S.modal.title)}</h2><div>${S.modal.html}</div><div class="btns"><button class="btn" data-act="mcancel">Cancel</button><button class="btn ${S.modal.danger ? "danger" : "primary"}" data-act="mok">${esc(S.modal.label)}</button></div></div></div>` : ""}
+  ${S.toast ? `<div class="toast ${S.toast.c}">${esc(S.toast.t)}</div>` : ""}`;
+  if (samePage) $(".scroll").scrollTop = keep;
+  render.last = S.page;
+  const nb = $("#bname"); if (nb) nb.oninput = () => S.name = nb.value;
+  const cb = $("#codebox"); if (cb) cb.oninput = () => S.code = cb.value;
+}
+let toastTimer;
+function toast(t, c = "ok") { S.toast = { t, c }; clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; render(); }, 2600); }
+function confirmBox(title, html, label, onOk, danger) { S.modal = { title, html, label, onOk, danger }; }
+const msg = (t, c) => { S.msg = { t, c }; toast(t, c); };
+
+// ---------------------------------------------------------------- apply / builds
+function confirmApply(actions, isUndo, title) {
+  if (inCombat()) { toast("You are in combat. Try again when the fight is over.", "bad"); return; }
+  const plan = planActions(actions);
+  if (!pending(plan).length) { toast("Nothing to apply - everything is already in place.", "warn"); return; }
+  confirmBox(title || (isUndo ? "Undo the last applied changes?" : "Apply the recommended changes?"), plan.map(planLine).join(""), "Continue", () => {
+    confirmBox("Are you sure?", "Your action bars and champion bar are changed right now. You can undo the last change from the Compare tab.", "Yes, apply now", () => {
+      if (inCombat()) { toast("You are in combat. Nothing was changed.", "bad"); return; }
+      const undo = []; let skills = 0, stars = 0;
+      pending(planActions(actions)).forEach(e => {
+        if (e.type === "slotSkill") { undo.push({ type: "slotSkill", bar: e.bar, slot: e.slot, name: e.from }); S.cur[e.bar][e.slot] = e.name; skills++; }
+        else { undo.push({ type: "slotChampion", slot: e.slot, name: e.from }); S.cur.champ[e.slot] = e.name; stars++; }
+      });
+      S.undo = isUndo ? null : undo.filter(u => u.name);
+      if (!S.undo || !S.undo.length) S.undo = null;
+      toast(`${skills} skills changed, ${stars} champion slots sent, 0 failed`, "ok");
+    });
+  });
+}
+function toActions(b) {
+  const out = [];
+  ["front", "back"].forEach(k => Object.keys(b[k]).forEach(s => out.push({ type: "slotSkill", bar: k, slot: +s, name: b[k][s] })));
+  Object.keys(b.champ).forEach(s => out.push({ type: "slotChampion", slot: +s, name: b.champ[s] }));
+  return out;
+}
+function uniqueName(n) { if (!S.builds.some(b => b.name.toLowerCase() === n.toLowerCase())) return n; for (let k = 2; k < 100; k++) if (!S.builds.some(b => b.name === `${n} (${k})`)) return `${n} (${k})`; return n; }
+function sane(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.name !== "string" || !raw.name.trim()) return null;
+  const b = { name: raw.name.slice(0, 100), cls: String(raw.cls || "Unknown").slice(0, 40), level: +raw.level || 50, cp: +raw.cp || 0, saved: +raw.saved || Date.now(), gear: {}, front: {}, back: {}, champ: {} };
+  SLOT_ORDER.forEach(s => { const i = raw.gear && raw.gear[s]; if (i && typeof i.name === "string") b.gear[s] = { name: i.name.slice(0, 100), type: String(i.type || "").slice(0, 30), set: String(i.set || "").slice(0, 100), trait: String(i.trait || "").slice(0, 40), ench: String(i.ench || "").slice(0, 100), stat: String(i.stat || "").slice(0, 60), q: "q-leg" }; });
+  ["front", "back"].forEach(k => { for (let s = 3; s <= 8; s++) { const n = raw[k] && raw[k][s]; if (typeof n === "string" && n) b[k][s] = n.slice(0, 100); } });
+  for (let s = 1; s <= 12; s++) { const n = raw.champ && raw.champ[s]; if (typeof n === "string" && n) b.champ[s] = n.slice(0, 100); }
+  return b;
+}
+function importText(text) {
+  text = text.trim(); const found = []; let problems = 0;
+  if (!text) return msg("Paste a build code first.", "bad");
+  let cands = [];
+  if (text[0] === "[" || text[0] === "{") { try { const j = JSON.parse(text); cands = Array.isArray(j) ? j : [j]; } catch { return msg("The JSON is damaged.", "bad"); } }
+  else {
+    const parts = text.split("AIBA1:").slice(1);
+    if (!parts.length) return msg("This is not an AI Build Advisor code.", "bad");
+    parts.forEach(p => { try { cands.push(JSON.parse(p.trim())); } catch { problems++; } });
+  }
+  cands.forEach(c => { const b = sane(c); if (!b || S.builds.length >= 12) problems++; else { b.name = uniqueName(b.name); S.builds.push(b); found.push(b); } });
+  if (!found.length) return msg(problems ? "Nothing could be imported - the code is damaged." : "Nothing to import.", "bad");
+  S.code = "";
+  msg((found.length === 1 ? `Imported "${found[0].name}".` : `Imported ${found.length} builds.`) + (problems ? ` ${problems} could not be read.` : ""), problems ? "warn" : "ok");
+}
+const snapshot = name => ({ name, cls: S.cur.cls, level: S.cur.level, cp: S.cur.cp, saved: Date.now(), gear: clone(S.cur.gear), front: clone(S.cur.front), back: clone(S.cur.back), champ: clone(S.cur.champ) });
+const code = b => "AIBA1:" + JSON.stringify(b);
+
+// ---------------------------------------------------------------- events
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-act]"); if (!t || t.tagName === "INPUT") return;
+  const act = t.dataset.act, v = t.dataset.v, i = +v;
+  switch (act) {
+    case "go": S.page = v; if (v === "advice") S.unseen = false; break;
+    case "close": toast("In the real game, Esc closes the window. This is just a preview.", "warn"); break;
+    case "refresh": toast("Build data refreshed.", "ok"); break;
+    case "pref": S.prefs[t.dataset.k] = t.dataset.v; break;
+    case "analyze":
+      S.status = "analyzing"; S.analysed = clone(S.cur); render();
+      setTimeout(() => { S.status = "done"; S.unseen = true; S.done = {}; S.why = {}; toast("Your analysis is ready in AI Advice.", "ok"); if (S.page === "advisor") { S.page = "advice"; S.unseen = false; } render(); }, 2600);
+      return;
+    case "filter": S.filter = v; break;
+    case "why": case "alt":
+      S.why[i] = "loading"; render();
+      setTimeout(() => { S.why[i] = act === "why" ? "Your build already has high Weapon Damage, so every other point of power gives less than this swap would. The AI compared what you have against what you equip for your goal." : "Alternative: a mixed 3-piece of the same set with a monster helm keeps most of the bonus and frees a slot for a trait you already own."; render(); }, 900);
+      return;
+    case "apply": confirmApply(ACTIONS, false); break;
+    case "undo": confirmApply(S.undo, true); break;
+    case "save": {
+      const n = (S.name || "").trim();
+      if (!n) { msg("Give the build a name first.", "bad"); break; }
+      const idx = S.builds.findIndex(b => b.name.toLowerCase() === n.toLowerCase());
+      if (idx >= 0) { S.builds[idx] = snapshot(n); msg("Build updated.", "ok"); }
+      else if (S.builds.length >= 12) msg("You can keep 12 builds. Delete one first.", "bad");
+      else { S.builds.push(snapshot(n)); msg("Build saved.", "ok"); }
+      break;
+    }
+    case "equip": confirmApply(toActions(S.builds[i]), false, `Equip "${S.builds[i].name}"?`); break;
+    case "equipName": { const b = v === "@current" ? snapshot("Current character") : S.builds.find(x => x.name === v); confirmApply(toActions(b), false, `Equip "${b.name}"?`); break; }
+    case "vs": S.vsA = S.builds[i].name; if (S.vsB === S.vsA) S.vsB = "@current"; S.page = "versus"; break;
+    case "vsPick": S[t.dataset.k === "A" ? "vsA" : "vsB"] = v; break;
+    case "update": { const b = S.builds[i]; confirmBox("Overwrite this build?", `"${esc(b.name)}" is replaced by your character as it is right now.`, "Overwrite", () => { S.builds[i] = snapshot(b.name); msg(`Updated "${b.name}".`, "ok"); }); break; }
+    case "export": S.code = code(S.builds[i]); msg("Code ready below. Copy it with Ctrl+C.", "ok"); render(); { const c = $("#codebox"); if (c) { c.focus(); c.select(); c.scrollIntoView({ block: "center" }); } } return;
+    case "exportAll": S.code = S.builds.map(code).join("\n"); msg("Codes ready above. Copy them with Ctrl+C.", "ok"); render(); { const c = $("#codebox"); if (c) { c.focus(); c.select(); } } return;
+    case "delete": { const b = S.builds[i]; confirmBox("Delete this build?", `"${esc(b.name)}" will be removed from this list.`, "Delete build", () => { S.builds.splice(i, 1); msg(`Deleted "${b.name}".`, "warn"); }, true); break; }
+    case "import": { const c = $("#codebox"); if (c) S.code = c.value; importText(S.code); break; }
+    case "clear": S.code = ""; break;
+    case "mcancel": S.modal = null; break;
+    case "mok": { const m = S.modal; S.modal = null; m.onOk(); break; }
+  }
+  render();
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.dataset.act === "done") { S.done[+t.dataset.v] = t.checked; render(); }
+  if (t.dataset.act === "hideDone") { S.hideDone = t.checked; render(); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.modal) { S.modal = null; render(); } });
+$("#reset").onclick = () => { fresh(); $("#combat").checked = false; render(); };
+function fit() { const k = Math.min(1, (innerWidth - 20) / 1000, (innerHeight - 90) / 700); const s = $("#scaler"); s.style.transform = `scale(${k})`; s.style.width = "1000px"; s.style.height = "690px"; s.style.marginRight = -(1000 * (1 - k)) + "px"; s.style.marginBottom = -(690 * (1 - k)) + "px"; }
+addEventListener("resize", fit); fit(); render();
+</script>
+</body>
+</html>

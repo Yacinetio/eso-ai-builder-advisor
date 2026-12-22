@@ -35,6 +35,8 @@ Equipped items with weight (light/medium/heavy), type, trait, enchantment (with 
 
 ESO addons cannot make network calls. A small companion app on your PC therefore does the AI work. Data moves through files, and the UI reloads briefly when you send a build and when you load the results. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+**Try it first:** open [docs/preview/index.html](docs/preview/index.html) in a browser for a clickable demo of every page (sample data, no install). See [docs/preview/README.md](docs/preview/README.md).
+
 ## Install
 
 Requirements: ESO on PC/Mac and Node.js 20 or newer.
