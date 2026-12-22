@@ -17,6 +17,7 @@ TOP, BOTTOM, LEFT, RIGHT, CENTER = 1, 4, 2, 8, 128
 CT_CONTROL, CT_LABEL, CT_TEXTURE, CT_BACKDROP, CT_TOPLEVELCONTROL, CT_BUTTON = 0, 1, 4, 5, 6, 2
 TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP = 0, 1, 2, 0
 ORIENTATION_HORIZONTAL = 0
+DT_LOW, DT_MEDIUM, DT_HIGH = 0, 1, 2
 MOUSE_BUTTON_INDEX_LEFT = 1
 SCENE_SHOWING, SCENE_SHOWN, SCENE_HIDING, SCENE_HIDDEN = "showing", "shown", "hiding", "hidden"
 EVENT_ADD_ON_LOADED, EVENT_PLAYER_ACTIVATED = 65536, 131072
@@ -138,6 +139,7 @@ end
 function Control:SetMouseEnabled(enabled) self.mouseEnabled = enabled end
 function Control:SetMovable(movable) self.movable = movable end
 function Control:SetClampedToScreen(clamped) end
+function Control:SetDrawTier(tier) assertNumber(tier, "draw tier"); self.drawTier = tier end
 function Control:SetDrawLevel(level) assertNumber(level, "draw level") end
 function Control:SetHorizontalAlignment(a) assertNumber(a, "alignment") end
 function Control:SetVerticalAlignment(a) assertNumber(a, "alignment") end
@@ -184,7 +186,7 @@ function Control:SelectAll() self.selectedAll = true end
 -- ---------------------------------------------------------------------------
 local Scene = {}
 Scene.__index = Scene
-function Scene:AddFragment(fragment) assert(fragment and fragment.control, "invalid fragment"); self.fragments[#self.fragments + 1] = fragment end
+function Scene:AddFragment(fragment) assert(fragment and (fragment.control or fragment.Show), "invalid fragment"); self.fragments[#self.fragments + 1] = fragment end
 function Scene:AddFragmentGroup(group) assert(type(group) == "table", "invalid fragment group") end
 function Scene:RegisterCallback(event, fn) self.callbacks[event] = fn end
 
@@ -197,13 +199,17 @@ function ZO_Scene:New(name, manager)
 end
 function SCENE_MANAGER:Show(name)
     local scene = assert(self.scenes[name], "unknown scene " .. tostring(name))
-    for _, f in ipairs(scene.fragments) do f.control:SetHidden(false) end
+    for _, f in ipairs(scene.fragments) do
+        if f.control then f.control:SetHidden(false) else f:Show() end
+    end
     scene.shown = true
     if scene.callbacks.StateChange then scene.callbacks.StateChange(SCENE_HIDDEN, SCENE_SHOWING) end
 end
 function SCENE_MANAGER:Hide(name)
     local scene = assert(self.scenes[name], "unknown scene " .. tostring(name))
-    for _, f in ipairs(scene.fragments) do f.control:SetHidden(true) end
+    for _, f in ipairs(scene.fragments) do
+        if f.control then f.control:SetHidden(true) else f:Hide() end
+    end
     scene.shown = false
 end
 function SCENE_MANAGER:Toggle(name)
@@ -212,6 +218,17 @@ end
 
 ZO_SimpleSceneFragment = {}
 function ZO_SimpleSceneFragment:New(control) return { control = control } end
+__chatMinimized = false
+MINIMIZE_CHAT_FRAGMENT = {
+    Show = function(self)
+        self.wasMaximized = not __chatMinimized
+        __chatMinimized = true
+    end,
+    Hide = function(self)
+        if self.wasMaximized then __chatMinimized = false end
+        self.wasMaximized = false
+    end,
+}
 ZO_HUDFadeSceneFragment = {}
 function ZO_HUDFadeSceneFragment:New(control)
     return { control = control, SetHiddenForReason = function(self, reason, hidden) self.control:SetHidden(hidden) end }

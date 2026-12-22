@@ -363,6 +363,7 @@ function UI.Init()
     local win = wm:CreateTopLevelWindow("AIBA_Window")
     UI.window = win
     win:SetDimensions(WIDTH, HEIGHT)
+    win:SetDrawTier(DT_MEDIUM)
     win:SetMouseEnabled(true)
     win:SetMovable(true)
     win:SetClampedToScreen(true)
@@ -392,6 +393,9 @@ function UI.Init()
         local scene = ZO_Scene:New(SCENE_NAME, SCENE_MANAGER)
         if FRAGMENT_GROUP and FRAGMENT_GROUP.MOUSE_DRIVEN_UI_WINDOW then
             scene:AddFragmentGroup(FRAGMENT_GROUP.MOUSE_DRIVEN_UI_WINDOW)
+        end
+        if MINIMIZE_CHAT_FRAGMENT then
+            scene:AddFragment(MINIMIZE_CHAT_FRAGMENT)
         end
         scene:AddFragment(ZO_SimpleSceneFragment:New(win))
         scene:RegisterCallback("StateChange", function(_, newState)

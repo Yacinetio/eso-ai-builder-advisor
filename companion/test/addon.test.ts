@@ -102,6 +102,22 @@ test("slash commands and keybinding open the right pages", () => {
   assert.equal(vm.eval("__log.urls[1]"), "http://localhost:47823/connect");
 });
 
+test("the addon scene keeps chat out of the way and restores its state on close", () => {
+  const vm = freshGame();
+  assert.equal(vm.eval("__controls.AIBA_Window.drawTier == DT_MEDIUM and 'medium'"), "medium");
+  vm.open("advisor");
+  assert.equal(vm.eval("tostring(__chatMinimized)"), "true");
+  vm.click("Tank");
+  assert.equal(vm.eval("AIBuildAdvisor.sv.preferences.goal"), "tank");
+  vm.run("AIBuildAdvisor.UI.Close()");
+  assert.equal(vm.eval("tostring(__chatMinimized)"), "false");
+
+  vm.run("__chatMinimized = true");
+  vm.open("advisor");
+  vm.run("AIBuildAdvisor.UI.Close()");
+  assert.equal(vm.eval("tostring(__chatMinimized)"), "true", "already minimized chat stays minimized");
+});
+
 test("full flow: wizard -> SavedVariables -> companion -> in-game results", async () => {
   // 1. Player configures the wizard and submits.
   const vm = freshGame();
