@@ -464,5 +464,7 @@ async function main(): Promise<void> {
 
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
+  // exitCode instead of exit(): exiting while fetch sockets are closing crashes Node on Windows
+  // ("Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)").
+  process.exitCode = 1;
 });

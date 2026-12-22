@@ -208,32 +208,78 @@ export interface EsoHubOptions {
   dir?: string;
 }
 
-async function getPage(url: string, fetchImpl: typeof fetch): Promise<string> {
-  const response = await fetchImpl(url, { headers: { "User-Agent": USER_AGENT, Accept: "text/html" }, signal: AbortSignal.timeout(20_000) });
-  if (!response.ok) throw new Error(`eso-hub.com returned HTTP ${response.status} for ${url}`);
+class HttpError extends Error {
+  constructor(readonly status: number, url: string) {
+    super(`eso-hub.com returned HTTP ${status} for ${url}`);
+  }
+}
+
+async function getPageOnce(url: string, fetchImpl: typeof fetch): Promise<string> {
+  const response = await fetchImpl(url, {
+    headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/xhtml+xml", "Accept-Language": "en" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new HttpError(response.status, url);
+  }
   const body = await response.text();
   if (body.length > MAX_PAGE_BYTES) throw new Error(`The page ${url} is too large.`);
   return body;
 }
 
+/** One retry after a pause for "too many requests"/"forbidden" answers, which are often temporary. */
+async function getPage(url: string, fetchImpl: typeof fetch, retryDelayMs: number): Promise<string> {
+  try {
+    return await getPageOnce(url, fetchImpl);
+  } catch (err) {
+    if (!(err instanceof HttpError) || ![403, 429, 503].includes(err.status)) throw err;
+    if (retryDelayMs > 0) await new Promise((r) => setTimeout(r, retryDelayMs));
+    return getPageOnce(url, fetchImpl);
+  }
+}
+
+const BLOCKED_HELP =
+  "eso-hub.com refused the request (HTTP 403). Its protection sometimes blocks automatic downloads from some networks or after many requests. " +
+  "Wait a while and run the command again (builds already downloaded are kept), try another network (e.g. without VPN), or use the Library's eso-hub links and \"Import a build as text\".";
+
 /** Downloads the listed builds of each class, skipping builds already in the cache unless `refresh` is set. */
-export async function syncEsoHub(options: EsoHubOptions = {}): Promise<{ builds: SharedBuild[]; fetched: number; failed: number }> {
+export async function syncEsoHub(
+  options: EsoHubOptions = {},
+): Promise<{ builds: SharedBuild[]; fetched: number; failed: number; blocked: boolean }> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const log = options.log ?? (() => {});
   const delay = options.delayMs ?? 1500;
+  const retryDelay = delay > 0 ? Math.max(delay * 10, 15_000) : 0;
   const wait = () => (delay > 0 ? new Promise((r) => setTimeout(r, delay)) : Promise.resolve());
   const classes = options.classes?.length ? options.classes : ESO_HUB_CLASSES;
+  for (const cls of classes) {
+    if (!ESO_HUB_CLASSES.includes(cls as (typeof ESO_HUB_CLASSES)[number])) throw new Error(`Unknown class "${cls}". Use: ${ESO_HUB_CLASSES.join(", ")}`);
+  }
   const cache = readEsoHubCache(options.dir);
   const ordered: string[] = [];
   let fetched = 0;
   let failed = 0;
+  let refusedInARow = 0;
+  let blocked = false;
+  let complete = true;
   let first = true;
+  const refused = (err: unknown) => err instanceof HttpError && [403, 429, 503].includes(err.status);
 
   for (const cls of classes) {
-    if (!ESO_HUB_CLASSES.includes(cls as (typeof ESO_HUB_CLASSES)[number])) throw new Error(`Unknown class "${cls}". Use: ${ESO_HUB_CLASSES.join(", ")}`);
+    if (blocked) break;
     if (!first) await wait();
     first = false;
-    const entries = parseEsoHubList(await getPage(`${ESO_HUB_ORIGIN}/en/builds/${cls}`, fetchImpl)).slice(0, options.perClass ?? 30);
+    let entries: EsoHubEntry[];
+    try {
+      entries = parseEsoHubList(await getPage(`${ESO_HUB_ORIGIN}/en/builds/${cls}`, fetchImpl, retryDelay)).slice(0, options.perClass ?? 30);
+    } catch (err) {
+      failed++;
+      complete = false;
+      log(`${cls}: could not read the build list: ${err instanceof Error ? err.message : String(err)}`);
+      if (refused(err) && ++refusedInARow >= 2) blocked = true;
+      continue;
+    }
     log(`${cls}: ${entries.length} builds listed`);
     for (const entry of entries) {
       if (ordered.includes(entry.url)) continue;
@@ -241,20 +287,30 @@ export async function syncEsoHub(options: EsoHubOptions = {}): Promise<{ builds:
       if (!options.refresh && entry.url in cache.builds) continue;
       await wait();
       try {
-        cache.builds[entry.url] = parseEsoHubBuild(await getPage(entry.url, fetchImpl), entry);
+        cache.builds[entry.url] = parseEsoHubBuild(await getPage(entry.url, fetchImpl, retryDelay), entry);
         fetched++;
+        refusedInARow = 0;
         if (!cache.builds[entry.url]) log(`  skipped "${entry.name}" (no skills found)`);
       } catch (err) {
         failed++;
         log(`  could not read "${entry.name}": ${err instanceof Error ? err.message : String(err)}`);
+        if (refused(err) && ++refusedInARow >= 2) {
+          blocked = true;
+          complete = false;
+          break;
+        }
       }
     }
+    writeEsoHubCache(cache, options.dir);
   }
+  if (blocked) log(BLOCKED_HELP);
+
   const kept: EsoHubCache = { builds: {} };
   for (const url of ordered) if (url in cache.builds) kept.builds[url] = cache.builds[url] ?? null;
-  if (options.classes?.length) {
+  // Builds of classes not read this time (other classes, or a failed/blocked run) stay.
+  if (options.classes?.length || !complete) {
     for (const [url, build] of Object.entries(cache.builds)) if (!(url in kept.builds)) kept.builds[url] = build;
   }
   writeEsoHubCache(kept, options.dir);
-  return { builds: Object.values(kept.builds).filter((b): b is SharedBuild => !!b), fetched, failed };
+  return { builds: Object.values(kept.builds).filter((b): b is SharedBuild => !!b), fetched, failed, blocked };
 }

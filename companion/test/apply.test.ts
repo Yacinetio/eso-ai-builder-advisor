@@ -133,3 +133,32 @@ test("each build tab analyzes only its part and shows its own suggestions with g
   vm.click("All suggestions");
   assert.match(vm.windowText(), /Not for this tab/);
 });
+
+test("a thank-you popup follows the first analysis and can be turned off", () => {
+  const vm = new EsoVm();
+  vm.loadAddon();
+  vm.start();
+  const finish = () => {
+    vm.run("AIBuildAdvisor.SubmitAnalysis()");
+    vm.run("__runTimers()");
+    vm.run(`AIBuildAdvisor_Response = { requestId = AIBuildAdvisor.sv.request.id, state = "done", generatedAt = 2, summary = "s",
+      warnings = {}, suggestions = {} }`);
+    vm.open("advice");
+    vm.run("__runTimers()");
+  };
+  finish();
+  assert.equal(vm.eval("tostring(__controls.AIBA_Modal.hidden)"), "false");
+  assert.match(vm.windowText(), /Enjoying AI Build Advisor\?/);
+  assert.match(vm.windowText(), /@Garokt/);
+  vm.click("Mail gold");
+  assert.equal(vm.eval("__log.mail.to"), "@Garokt");
+
+  finish();
+  assert.equal(vm.eval("tostring(__controls.AIBA_Modal.hidden)"), "true", "not after every analysis");
+  vm.click("Support the addon");
+  assert.match(vm.windowText(), /Enjoying AI Build Advisor\?/);
+  vm.click("Don't ask again");
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.sv.support.hidden)"), "true");
+  for (let i = 0; i < 5; i++) finish();
+  assert.equal(vm.eval("tostring(__controls.AIBA_Modal.hidden)"), "true");
+});

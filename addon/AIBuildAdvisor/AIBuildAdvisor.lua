@@ -63,6 +63,7 @@ local DEFAULTS = {
     window = nil,
     launcher = { shown = true, x = nil, y = nil },
     lastPage = "advisor",
+    support = { hidden = false, results = 0 },
 }
 
 function ADDON.Print(message)
@@ -245,10 +246,37 @@ function ADDON.ReloadForResults()
     ReloadUI("ingame")
 end
 
+-- Thank-you popup: after the first finished analysis, then every SUPPORT_EVERY analyses, unless turned off.
+ADDON.SUPPORT_ACCOUNT = "@Garokt"
+ADDON.SUPPORT_EVERY = 5
+
 function ADDON.MarkResponseSeen(response)
-    if response and response.requestId then
-        ADDON.sv.lastSeenResponseId = response.requestId
+    if not (response and response.requestId) or ADDON.sv.lastSeenResponseId == response.requestId then return end
+    ADDON.sv.lastSeenResponseId = response.requestId
+    local request = ADDON.GetPendingRequest()
+    local support = ADDON.sv.support
+    if response.state ~= "done" or (request and request.followUp) or support.hidden then return end
+    support.results = (support.results or 0) + 1
+    if support.results == 1 or support.results % ADDON.SUPPORT_EVERY == 0 then
+        -- Let the results render first.
+        zo_callLater(function() ADDON.UI.ShowSupport() end, 2500)
     end
+end
+
+function ADDON.SupportByMail()
+    ADDON.UI.Close()
+    if MAIL_SEND and type(MAIL_SEND.ComposeMailTo) == "function" then
+        MAIL_SEND:ComposeMailTo(ADDON.SUPPORT_ACCOUNT, "AI Build Advisor - thank you")
+    else
+        ADDON.Print(ADDON.L("SUPPORT_MAIL_MANUAL", ADDON.SUPPORT_ACCOUNT))
+    end
+end
+
+function ADDON.SupportByGift()
+    ADDON.UI.Close()
+    ADDON.Print(ADDON.L("SUPPORT_GIFT_HELP", ADDON.SUPPORT_ACCOUNT))
+    local opened = SCENE_MANAGER and pcall(function() SCENE_MANAGER:Show("market") end)
+    if not opened then ADDON.Print(ADDON.L("SUPPORT_GIFT_MANUAL")) end
 end
 
 function ADDON.HasUnseenResults()
@@ -297,6 +325,8 @@ local function HandleSlashCommand(args)
         ADDON.Print(ADDON.sv.launcher.shown and ADDON.L("LAUNCHER_SHOWN") or ADDON.L("LAUNCHER_HIDDEN"))
     elseif command == "settings" then
         ADDON.Settings.Open()
+    elseif command == "support" then
+        ADDON.UI.ShowSupport()
     elseif command == "mouse" then
         ADDON.UI.ToggleMouseDebug()
     else

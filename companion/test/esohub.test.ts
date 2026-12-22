@@ -116,6 +116,14 @@ test("the eso-hub sync downloads politely and reuses its cache", async () => {
   const forced = await syncEsoHub({ classes: ["warden"], delayMs: 0, fetchImpl: fakeFetch, dir, refresh: true });
   assert.equal(forced.fetched, 2);
   await assert.rejects(syncEsoHub({ classes: ["bard"], delayMs: 0, fetchImpl: fakeFetch, dir }), /Unknown class/);
+
+  const logs: string[] = [];
+  const denied = (async () => new Response("Forbidden", { status: 403 })) as typeof fetch;
+  const blocked = await syncEsoHub({ classes: ["warden", "sorcerer"], delayMs: 0, fetchImpl: denied, dir, log: (m) => logs.push(m) });
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.builds.length, 1, "builds downloaded before stay when eso-hub refuses");
+  assert.match(logs.join("\n"), /refused the request \(HTTP 403\)/);
+  assert.equal(readEsoHubBuilds(dir).length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

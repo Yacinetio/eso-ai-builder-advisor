@@ -268,6 +268,8 @@ function GetString(prefix, value) return (prefix:gsub("^SI_", "")) .. "_" .. tos
 function PlaySound(sound) assert(type(sound) == "string"); __log.sounds = __log.sounds + 1 end
 function ReloadUI() __log.reloads = __log.reloads + 1 end
 function RequestOpenUnsafeURL(url) __log.urls[#__log.urls + 1] = url end
+MAIL_SEND = {}
+function MAIL_SEND:ComposeMailTo(address, subject) __log.mail = { to = address, subject = subject } end
 SLASH_COMMANDS = {}
 
 __timers = {}

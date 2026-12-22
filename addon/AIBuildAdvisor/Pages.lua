@@ -1026,6 +1026,12 @@ local function RenderAdviceResults(canvas, response)
     if usageText then
         canvas:Text("usage", T.Hex("muted", usageText), T.FONTS.tiny, T.COLORS.muted)
     end
+    canvas:Space(10)
+    local support = canvas:Get("support", function(p) return T.Button(p, "", 190, 30, "ghost") end)
+    T.ConfigureButton(support, L("Support the addon"), "ghost", function() UI().ShowSupport() end, true,
+        L("Optional: send gold or a Crown Store gift to %s.", ADDON.SUPPORT_ACCOUNT))
+    canvas:Place(support, 0, canvas.y)
+    canvas.y = canvas.y + 40
 
     ADDON.MarkResponseSeen(response)
 end

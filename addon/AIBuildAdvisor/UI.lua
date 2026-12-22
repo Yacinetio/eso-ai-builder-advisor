@@ -268,9 +268,27 @@ local function CreateModal(win)
     UI.modalCancel:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -180, -20)
     UI.modalConfirm = T.Button(box, ADDON.L("Confirm"), 150, 36, "primary")
     UI.modalConfirm:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -20, -20)
+    -- Extra buttons, only used by the support dialog.
+    UI.modalExtra = T.Button(box, "", 150, 36, "secondary")
+    UI.modalExtra:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -180, -20)
+    UI.modalExtra:SetHidden(true)
+    UI.modalOptOut = T.Button(box, "", 160, 30, "ghost")
+    UI.modalOptOut:SetAnchor(BOTTOMLEFT, box, BOTTOMLEFT, 20, -23)
+    UI.modalOptOut:SetHidden(true)
+end
+
+local function ModalLayout(width, withExtra)
+    UI.modalBox:SetWidth(width)
+    UI.modalText:SetWidth(width - 48)
+    UI.modalExtra:SetHidden(not withExtra)
+    UI.modalOptOut:SetHidden(not withExtra)
+    UI.modalCancel:ClearAnchors()
+    UI.modalCancel:SetAnchor(BOTTOMRIGHT, UI.modalBox, BOTTOMRIGHT, withExtra and -340 or -180, -20)
 end
 
 function UI.Confirm(title, text, confirmLabel, onConfirm)
+    ModalLayout(480, false)
+    T.ConfigureButton(UI.modalCancel, ADDON.L("Cancel"), "ghost", function() UI.HideModal() end)
     UI.modalTitle:SetText(title)
     UI.modalText:SetText(text)
     UI.modalBox:SetDimensions(480, math.min(560, math.max(230, 130 + UI.modalText:GetTextHeight())))
@@ -278,6 +296,36 @@ function UI.Confirm(title, text, confirmLabel, onConfirm)
         UI.HideModal()
         onConfirm()
     end)
+    UI.modal:SetHidden(false)
+end
+
+-- "Support the addon" dialog: in-game gold by mail or a Crown Store gift to the author.
+function UI.ShowSupport()
+    local L = ADDON.L
+    local author = ADDON.SUPPORT_ACCOUNT
+    if ADDON.IsGamepadMode() then return end
+    if UI.window:IsHidden() then UI.Open() end
+    ModalLayout(680, true)
+    UI.modalTitle:SetText(L("Enjoying AI Build Advisor?"))
+    UI.modalText:SetText(L("This addon is free and made in our spare time. If it helped your build, you can thank us in game:") .. "\n\n"
+        .. "-  " .. L("send some gold by mail to %s", T.Hex("gold", author)) .. "\n"
+        .. "-  " .. L("or gift something from the Crown Store to %s", T.Hex("gold", author)) .. "\n\n"
+        .. T.Hex("muted", L("Completely optional - every feature stays free. Thank you!")))
+    UI.modalBox:SetHeight(math.min(560, math.max(250, 140 + UI.modalText:GetTextHeight())))
+    T.ConfigureButton(UI.modalConfirm, L("Mail gold"), "primary", function()
+        UI.HideModal()
+        ADDON.SupportByMail()
+    end, true, L("Opens a new mail to %s. You choose the amount.", author))
+    T.ConfigureButton(UI.modalExtra, L("Crown Store gift"), "secondary", function()
+        UI.HideModal()
+        ADDON.SupportByGift()
+    end, true, L("Opens the Crown Store. Choose an item, press Gift and enter %s.", author))
+    T.ConfigureButton(UI.modalCancel, L("Not now"), "ghost", function() UI.HideModal() end)
+    T.ConfigureButton(UI.modalOptOut, L("Don't ask again"), "ghost", function()
+        ADDON.sv.support.hidden = true
+        UI.HideModal()
+        ADDON.Print(L("SUPPORT_HIDDEN"))
+    end, true)
     UI.modal:SetHidden(false)
 end
 
