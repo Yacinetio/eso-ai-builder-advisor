@@ -39,23 +39,46 @@ ESO addons cannot make network calls. A small companion app on your PC therefore
 
 ## Install
 
-Requirements: ESO on PC/Mac and Node.js 20 or newer.
+Requirements: ESO on PC/Mac, [Node.js](https://nodejs.org) 20 or newer, and Git (or download the repository as a ZIP).
 
-```powershell
-cd companion
-npm install
-npm run build
-npm link              # makes the "aiba" command available (optional)
+### Step by step (Windows)
 
-aiba install-addon    # copies the addon into Documents\Elder Scrolls Online\live\AddOns
-aiba doctor           # checks paths and connection
-aiba watch            # keep this running while you play
-```
+1. **Get the code**
+   ```powershell
+   git clone https://github.com/Yacinetio/eso-ai-builder-advisor.git
+   cd eso-ai-builder-advisor
+   ```
+2. **Start ESO once.** Launch the game, get to the character select screen, then quit. This creates `Documents\Elder Scrolls Online\live` (or `liveeu` on the EU server). If this folder does not exist, step 4 fails with "ESO folder not found".
+3. **Build the companion.** Open PowerShell in the `companion` folder (not the repository root):
+   ```powershell
+   cd companion
+   npm install
+   npm run build
+   npm link
+   ```
+   If you skip `npm link`, replace `aiba` with `node dist\src\cli.js` in every command below.
+4. **Install the addon into ESO.** This copies `addon\AIBuildAdvisor` to `Documents\Elder Scrolls Online\live\AddOns` for you; you do not copy anything by hand.
+   ```powershell
+   aiba install-addon
+   aiba doctor
+   ```
+   `doctor` prints the folders it found and the connection state. If ESO is in a non-standard place, pass it: `aiba install-addon --eso-dir "C:\path\to\Elder Scrolls Online\live"`.
+5. **Connect an AI.** Either run `aiba connect` (OpenRouter sign-in in your browser), or set a key before starting the companion, for example `$env:OPENAI_API_KEY = "..."`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`. A local Ollama needs no key (`$env:AIBA_PROVIDER = "ollama"`).
+6. **Start the companion and leave it running while you play:**
+   ```powershell
+   aiba watch
+   ```
+7. **Enable the addon in game.** Open **AddOns**, tick **AI Build Advisor** (and "Allow out of date addons" if the addon is marked out of date), then log in to a character.
+8. **Open it:**
+   - type `/aiba`,
+   - or bind a key under *Controls → AI Build Advisor*,
+   - or click the floating launcher button (hide or show it with the **Icon** button at the top right of the window, or `/aiba launcher`).
+9. **Analyze.** On the Advisor page press **Analyze**. The UI reloads briefly to hand the build to the companion, and again to load the advice. Results appear on the AI Advice and Compare pages.
+10. **Optional, community builds:** run `aiba library sync` and type `/reloadui`, then open the **Library** page (`/aiba library`).
 
-In game, enable **AI Build Advisor** in the AddOns menu, then:
-- type `/aiba`,
-- or bind a key under *Controls → AI Build Advisor*,
-- or click the floating launcher button (hide or show it with the **Icon** button at the top right of the window, or `/aiba launcher`).
+To update later: `git pull`, `npm run build` in `companion`, then `aiba update-addon`, and `/reloadui` in game.
+
+On macOS the steps are the same, with the ESO folder under `~/Documents/Elder Scrolls Online/live` (pass `--eso-dir` if it is not found).
 
 ### Companion commands
 
