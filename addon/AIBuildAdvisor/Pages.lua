@@ -12,6 +12,9 @@ Pages.hideDone = false
 local function UI() return ADDON.UI end
 local L = ADDON.L
 
+-- "Analyze only this tab" block shown on the Character, Gear, Skills and Champion pages (defined below).
+local TabAnalysis
+
 local function Number(value)
     if type(value) ~= "number" then return value == nil and "-" or tostring(value) end
     if ZO_CommaDelimitNumber then return ZO_CommaDelimitNumber(math.floor(value + 0.5)) end
@@ -350,7 +353,7 @@ local function RenderAdvisor(canvas)
                 local warning = connected and "" or "\n\n" .. T.Hex("warn", L("You are not connected yet - the analysis will fail until you connect."))
                 UI().Confirm(L("Send your build?"),
                     L("Your UI will reload for a few seconds so the companion app can read your build. Results appear in the AI Advice tab.") .. warning,
-                    L("Send build"), ADDON.SubmitAnalysis)
+                    L("Send build"), function() ADDON.SubmitAnalysis() end)
             end,
         },
         button2 = { label = L("Review my build"), style = "secondary", onClick = function() UI().ShowPage("character") end },
@@ -374,6 +377,7 @@ local function RenderCharacter(canvas)
             L("Level %s", tostring(character.level)), Number(character.championPoints), tostring(character.server or "")),
         center = T.COLORS.cardActive, edge = T.COLORS.gold,
     })
+    TabAnalysis(canvas, "stats", "character")
 
     canvas:Section("attr", L("Attributes"), attributes.unspent and attributes.unspent > 0 and
         T.Hex("warn", L("%d unspent point(s)!", attributes.unspent)) or nil)
@@ -612,6 +616,7 @@ local function RenderGear(canvas)
     local gear, sets, weights = ADDON.Collector.CollectGear(true)
 
     GearSummary(canvas, gear, sets, weights)
+    TabAnalysis(canvas, "gear", "gear")
 
     canvas:Section("gear", L("Equipped items"), L("Hover an item for its full tooltip"))
     if #gear == 0 then canvas:Text("noGear", L("Nothing equipped."), T.FONTS.body, T.COLORS.muted) end
@@ -707,6 +712,7 @@ end
 local function RenderSkills(canvas)
     local C = ADDON.Collector
     local bars = C.CollectSkillBars(true)
+    TabAnalysis(canvas, "skills", "skills")
     canvas:Section("bars", L("Action bars"), L("Hover a skill for details"))
     RenderBar(canvas, "front", L("FRONT BAR"), bars.front)
     RenderBar(canvas, "back", L("BACK BAR"), bars.back)
@@ -761,6 +767,7 @@ local function RenderChampion(canvas)
         icon = T.ICONS.champion, title = L("%s Champion Points", Number(champion.total)),
         body = L("%d / 12 slottable stars equipped. Hover a star for its points.", #champion.slotted),
     })
+    TabAnalysis(canvas, "champion", "champion")
     canvas:Section("slotted", L("Slotted stars"))
     local colW = (canvas.width - 24) / 3
     local maxHeight = 0
@@ -1020,6 +1027,77 @@ local function RenderAdviceResults(canvas, response)
         canvas:Text("usage", T.Hex("muted", usageText), T.FONTS.tiny, T.COLORS.muted)
     end
 
+    ADDON.MarkResponseSeen(response)
+end
+
+-- Suggestion categories shown on each build tab, by analysis focus.
+local TAB_CATEGORIES = {
+    stats = { attributes = true, mundus = true, food = true },
+    gear = { gear = true, sets = true, traits = true, enchants = true },
+    skills = { skills = true, passives = true, subclass = true, rotation = true },
+    champion = { champion = true },
+}
+
+TabAnalysis = function(canvas, focusId, pageId)
+    local focus = ADDON.FindById(ADDON.FOCUS, focusId)
+    local state = ADDON.GetRequestState()
+    local request = ADDON.GetPendingRequest()
+    local requestFocus = request and request.preferences and request.preferences.focus or "all"
+    local covers = requestFocus == "all" or requestFocus == focusId
+    local prefs = ADDON.sv.preferences
+    local goal = ADDON.FindById(ADDON.GOALS, prefs.goal)
+    local content = ADDON.FindById(ADDON.CONTENT, prefs.content)
+    local change = ADDON.FindById(ADDON.CHANGE_LEVELS, prefs.changeLevel)
+    local function Analyze()
+        UI().Confirm(L("Analyze only %s?", L(focus.label)),
+            L("The AI reviews only this part of your build: %s build for %s, change level %s (set these on the Advisor tab).",
+                L(goal.label), L(content.label), L(change.label)) .. "\n\n"
+                .. L("Your UI will reload for a few seconds so the companion app can read your build. Results appear on this tab."),
+            L("Send build"), function() ADDON.SubmitAnalysis(focusId, pageId) end)
+    end
+
+    if (state == "waiting" or state == "analyzing") and covers then
+        InfoCard(canvas, "tabAi", {
+            icon = T.ICONS.advice, iconColor = T.COLORS.warn,
+            title = state == "analyzing" and L("The AI is analyzing your build...") or L("Waiting for the companion..."),
+            body = L("This usually takes 10-60 seconds. The companion app shows when it's done - then press Check for results (reloads the UI)."),
+            button = { label = L("Check for results"), onClick = ADDON.ReloadForResults },
+        })
+        return
+    end
+
+    local response = state == "done" and covers and ADDON.GetMatchingResponse() or nil
+    if not response then
+        InfoCard(canvas, "tabAi", {
+            icon = T.ICONS.advice, title = L("AI review of %s", L(focus.label)),
+            body = L("Ask the AI about this tab only. Each suggested change shows what you gain, with real stat numbers when it can estimate them."),
+            button = { label = L("Analyze only this"), onClick = Analyze,
+                tooltip = L("Sends only this part of your build to the AI.") },
+        })
+        return
+    end
+
+    local requestId = response.baseRequestId or response.requestId
+    canvas:Section("tabAiSec", L("AI suggestions for this tab"),
+        requestFocus == "all" and L("From your whole-build analysis") or L("From the analysis of %s", L(focus.label)))
+    local shown = 0
+    for index, suggestion in ipairs(response.suggestions or {}) do
+        if TAB_CATEGORIES[focusId][suggestion.category] then
+            shown = shown + 1
+            SuggestionCard(canvas, "tabSug" .. index, suggestion, index, requestId, response)
+        end
+    end
+    if shown == 0 then
+        canvas:Text("tabAiNone", L("The AI suggests no change here."), T.FONTS.body, T.COLORS.muted)
+        canvas:Space(10)
+    end
+    local again = canvas:Get("tabAiAgain", function(p) return T.Button(p, "", 200, 32, "secondary") end)
+    T.ConfigureButton(again, L("Analyze only this again"), "secondary", Analyze, true, L("Sends only this part of your build to the AI."))
+    canvas:Place(again, 0, canvas.y)
+    local all = canvas:Get("tabAiAll", function(p) return T.Button(p, "", 200, 32, "ghost") end)
+    T.ConfigureButton(all, L("All suggestions"), "ghost", function() UI().ShowPage("advice") end, true)
+    canvas:Place(all, 210, canvas.y)
+    canvas.y = canvas.y + 44
     ADDON.MarkResponseSeen(response)
 end
 

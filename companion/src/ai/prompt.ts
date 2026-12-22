@@ -45,7 +45,7 @@ Rules:
 - The game is updated frequently. If a recommendation may be affected by recent balance changes you are not sure about, say so in "warnings".
 - Do not invent stats. If data is missing, mention it in "warnings".
 - "statChanges" values are estimates of the same stats as in the export's "stats" (same numbers and scale), computed from the current value plus the effect of your suggestions. Only include a stat when you can justify the change; the player sees them labelled as estimates.
-- For each suggestion, "gains" estimates how much that change alone moves the exported stats (same scale, signed), and "impact" summarizes the effect in a few words. For champion points and passives use their real values at the player's rank when you know them. Omit both when you cannot justify a number.
+- For each suggestion, "impact" summarizes what the player gains from that change in a few words (always give it; a rough estimate is fine), and "gains" estimates how much that change alone moves the exported stats (same scale, signed). For champion points and passives use their real values at the player's rank when you know them. Omit "gains" when you cannot justify a number.
 - "actions" lists only the skill-bar and champion-bar changes from your suggestions that the addon can apply with one click. Use the exact skill/star names and the "slot" numbers of the export (skill slots 3-8 where 8 is the ultimate, champion slots 1-12). Only include skills the player has already purchased and champion stars that already have points; never invent names. Omit "actions" if there is no such change.
 - Keep each text field short (max ~300 characters); the result is shown in a small in-game window.
 - Return at most ${MAX_SUGGESTIONS} suggestions, most impactful first.

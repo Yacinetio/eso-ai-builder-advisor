@@ -100,3 +100,36 @@ test("cancelling either popup applies nothing, and combat blocks applying", () =
   assert.doesNotMatch(vm.windowText(), /Apply the recommended changes\?/);
   assert.match(vm.windowText(), /You are in combat/);
 });
+
+test("each build tab analyzes only its part and shows its own suggestions with gains", () => {
+  const vm = new EsoVm();
+  vm.loadAddon();
+  vm.start();
+  vm.run("AIBuildAdvisor.sv.preferences.focus = 'all'");
+  let text = vm.open("champion");
+  assert.match(text, /AI review of Champion points/);
+  vm.click("Analyze only this");
+  assert.match(vm.windowText(), /Analyze only Champion points\?/);
+  vm.click("Send build");
+  vm.run("__runTimers()");
+  assert.equal(vm.eval("__log.reloads"), "1");
+  assert.equal(vm.eval("AIBuildAdvisor.sv.request.preferences.focus"), "champion");
+  assert.equal(vm.eval("AIBuildAdvisor.sv.preferences.focus"), "all", "the Advisor choice is kept");
+  assert.equal(vm.eval("AIBuildAdvisor.sv.lastPage"), "champion", "the results open on the same tab");
+  assert.match(vm.open("champion"), /Waiting for the companion/);
+  assert.doesNotMatch(vm.open("skills"), /Waiting for the companion/, "other tabs are not part of this analysis");
+
+  vm.run(`AIBuildAdvisor_Response = { requestId = AIBuildAdvisor.sv.request.id, state = "done", generatedAt = 2, summary = "s",
+    warnings = {}, suggestions = {
+      { category = "champion", priority = "high", title = "Slot Fighting Finesse", recommended = "Fighting Finesse",
+        reason = "More crit damage.", impact = "~2% more damage", gains = { { stat = "weaponDamage", change = 0 } } },
+      { category = "skills", priority = "low", title = "Not for this tab", recommended = "x", reason = "y" } } }`);
+  text = vm.open("champion");
+  assert.match(text, /AI SUGGESTIONS FOR THIS TAB/);
+  assert.match(text, /Slot Fighting Finesse/);
+  assert.match(text, /EXPECTED GAIN/);
+  assert.match(text, /~2% more damage/);
+  assert.doesNotMatch(text, /Not for this tab/);
+  vm.click("All suggestions");
+  assert.match(vm.windowText(), /Not for this tab/);
+});

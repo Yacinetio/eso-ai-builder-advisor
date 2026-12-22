@@ -189,16 +189,26 @@ function ADDON.ConnectAI()
     end
 end
 
-function ADDON.NewRequest()
-    local request = ADDON.Collector.Collect(ADDON.sv.preferences)
+function ADDON.NewRequest(focus)
+    local prefs = ADDON.sv.preferences
+    if focus then
+        local copy = {}
+        for key, value in pairs(prefs) do copy[key] = value end
+        copy.focus = focus
+        prefs = copy
+    end
+    local request = ADDON.Collector.Collect(prefs)
     local model = ADDON.sv.settings.model
     if type(model) == "string" and model ~= "" then request.model = model end
     return request
 end
 
-function ADDON.SubmitAnalysis()
-    ADDON.sv.request = ADDON.NewRequest()
-    ADDON.sv.lastPage = "advice"
+-- focus (optional) reviews only one part of the build, e.g. "skills" from the Skills tab;
+-- the result page then stays on that tab.
+function ADDON.SubmitAnalysis(focus, page)
+    ADDON.sv.request = ADDON.NewRequest(focus)
+    ADDON.sv.resultPage = page or "advice"
+    ADDON.sv.lastPage = ADDON.sv.resultPage
     ADDON.Print(ADDON.L("BUILD_CAPTURED"))
     -- SavedVariables are only flushed to disk on reload/logout.
     zo_callLater(function() ReloadUI("ingame") end, 600)
@@ -209,9 +219,13 @@ function ADDON.SubmitFollowUp(kind, index)
     local response = ADDON.GetMatchingResponse()
     if not response or response.state ~= "done" then return end
     local request = ADDON.NewRequest()
+    local previous = ADDON.GetPendingRequest()
+    if previous and previous.preferences and previous.preferences.focus then
+        request = ADDON.NewRequest(previous.preferences.focus)
+    end
     request.followUp = { kind = kind, index = index }
     ADDON.sv.request = request
-    ADDON.sv.lastPage = "advice"
+    ADDON.sv.lastPage = ADDON.sv.resultPage or "advice"
     ADDON.Print(ADDON.L("FOLLOWUP_SENT"))
     zo_callLater(function() ReloadUI("ingame") end, 600)
 end
@@ -227,7 +241,7 @@ function ADDON.GetFollowUps(response, index)
 end
 
 function ADDON.ReloadForResults()
-    ADDON.sv.lastPage = "advice"
+    ADDON.sv.lastPage = ADDON.sv.resultPage or "advice"
     ReloadUI("ingame")
 end
 
@@ -250,7 +264,7 @@ local function OnPlayerActivated()
     local state = ADDON.GetRequestState()
     if ADDON.HasUnseenResults() then
         ADDON.Print(ADDON.L("RESULTS_READY"))
-        if ADDON.sv.settings.autoOpenResults then ADDON.UI.Open("advice") end
+        if ADDON.sv.settings.autoOpenResults then ADDON.UI.Open(ADDON.sv.resultPage or "advice") end
     elseif state == "waiting" or state == "analyzing" then
         ADDON.Print(ADDON.L("BUILD_SENT"))
     end
