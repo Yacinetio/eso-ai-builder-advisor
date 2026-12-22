@@ -3,7 +3,8 @@
 ## Unreleased
 
 ### Added
-- eso-hub.com build pages (by class, subclassing, one-bar) linked from the **Library** page; they open in the browser, nothing is copied.
+- `aiba library eso-hub` (`--class warden`, `--force`): imports the top builds of every class from eso-hub.com into the **Library**, with ESO-Hub's permission. Each build keeps its author ("by <author> (eso-hub.com)") and an **Open guide** button back to the full guide. Downloads are slow on purpose (one page every 1.5 s) and cached, so later runs only fetch new builds.
+- eso-hub.com build pages (by class, subclassing, one-bar) linked from the **Library** page; they open in the browser.
 - Plain-text build import on the **Builds** page (**Text template**: `Sets:`, `Front bar:`, `Back bar:`, `Warfare:`/`Fitness:`/`Craft:` or `Champion:` …). Imported builds open next to your character on **Build Compare**, no AI needed.
 - Advisor step "What should the AI review?": whole build, gear & sets, skills, champion points, or attributes/mundus/food.
 - Per-suggestion estimated gain (impact plus stat changes) on AI Advice cards.

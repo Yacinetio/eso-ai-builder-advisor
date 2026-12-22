@@ -6,7 +6,7 @@ local ADDON = AIBuildAdvisor
 local Library = {}
 ADDON.Library = Library
 
-Library.MAX_ENTRIES = 200
+Library.MAX_ENTRIES = 300
 Library.PAGE_SIZE = 5
 Library.MAX_CLASSES = 8
 

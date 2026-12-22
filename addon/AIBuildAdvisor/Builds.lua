@@ -267,6 +267,7 @@ function Builds.Sanitize(raw)
         },
         champion = {},
         author = Text(raw.author, 60),
+        url = type(raw.url) == "string" and #raw.url <= 200 and raw.url:find("^https://[^%s\"<>]+$") and raw.url or nil,
         notes = Text(raw.notes, 400),
         goal = Text(raw.goal, 24),
         content = Text(raw.content, 24),

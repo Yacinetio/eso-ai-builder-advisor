@@ -6,6 +6,7 @@ Builds shared by players, as plain JSON files. The companion downloads `index.js
 
 ```powershell
 aiba library sync      # download the community builds and publish them to the addon
+aiba library eso-hub   # import the top builds of every class from eso-hub.com (credited, with an Open guide link)
 ```
 
 Then type `/reloadui` in game and open **Library** (or `/aiba library`).

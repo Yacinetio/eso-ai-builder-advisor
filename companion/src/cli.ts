@@ -16,6 +16,7 @@ import {
   readCommunityCache, readLocalLibrary, readSavedBuilds, saveToLocalLibrary, validateLibraryFolder, writeCommunityCache, writeLibraryFile,
   type SharedBuild,
 } from "./library.js";
+import { ESO_HUB_CLASSES, readEsoHubBuilds, syncEsoHub } from "./esohub.js";
 
 const HELP = `AI Build Advisor companion
 
@@ -36,6 +37,8 @@ Commands:
 
 Library commands (the in-game Library page shows these builds after /reloadui):
   library sync               Download the community library and publish it to the addon
+  library eso-hub            Download the top builds of every class from eso-hub.com (with ESO-Hub's permission)
+                             and publish them; --class <name> for one class, --force to download again
   library add                Save your latest export (or --build <saved name>) as a shareable JSON file
                              with --name, --author, --notes, --tags a,b
   library import <file|url>  Add builds from a JSON file, a share code file or a URL
@@ -112,7 +115,7 @@ async function runWatch(config: AppConfig): Promise<void> {
     onConnected: () => publishAllStatus(config, server.connectUrl, true),
   });
   publishAllStatus(config, server.connectUrl, true);
-  if (readLocalLibrary().length + readCommunityCache().length > 0) publishLibrary(config);
+  if (readLocalLibrary().length + readCommunityCache().length + readEsoHubBuilds().length > 0) publishLibrary(config);
 
   const check = async (state: (typeof servers)[number], force = false) => {
     if (state.busy) {
@@ -258,11 +261,13 @@ interface LibraryFlags {
   build?: string;
   url?: string;
   out?: string;
+  class?: string;
+  force?: boolean;
 }
 
-/** Writes your builds plus the last community sync to every addon folder. */
+/** Writes your builds, the last community sync and the eso-hub builds to every addon folder. */
 function publishLibrary(config: AppConfig): void {
-  const builds = mergeBuilds(readLocalLibrary(), readCommunityCache());
+  const builds = mergeBuilds(readLocalLibrary(), readCommunityCache(), readEsoHubBuilds());
   let folders = 0;
   for (const dir of requireDirs(config)) {
     const paths = esoPaths(dir);
@@ -291,6 +296,14 @@ async function runLibrary(config: AppConfig, args: string[], flags: LibraryFlags
       const builds = await fetchCommunityBuilds(url);
       writeCommunityCache(builds);
       log(`Downloaded ${builds.length} builds from ${url}`);
+      if (config.esoDirs.length > 0) publishLibrary(config);
+      return;
+    }
+    case "eso-hub": {
+      const classes = flags.class?.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
+      log(`Reading builds from eso-hub.com (${(classes?.length ? classes : ESO_HUB_CLASSES).join(", ")}). This takes a few minutes the first time.`);
+      const result = await syncEsoHub({ ...(classes?.length ? { classes } : {}), refresh: flags.force === true, log });
+      log(`eso-hub.com: ${result.builds.length} builds ready (${result.fetched} downloaded now${result.failed ? `, ${result.failed} failed` : ""}).`);
       if (config.esoDirs.length > 0) publishLibrary(config);
       return;
     }
@@ -326,7 +339,7 @@ async function runLibrary(config: AppConfig, args: string[], flags: LibraryFlags
       return;
     }
     case "list":
-      console.log(`Your builds:\n${formatLibraryList(readLocalLibrary())}\n\nCommunity builds:\n${formatLibraryList(readCommunityCache())}`);
+      console.log(`Your builds:\n${formatLibraryList(readLocalLibrary())}\n\nCommunity builds:\n${formatLibraryList(readCommunityCache())}\n\neso-hub.com builds:\n${formatLibraryList(readEsoHubBuilds())}`);
       return;
     case "export": {
       const builds = readLocalLibrary();
@@ -387,6 +400,7 @@ async function main(): Promise<void> {
       tags: { type: "string" },
       build: { type: "string" },
       url: { type: "string" },
+      class: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -437,6 +451,8 @@ async function main(): Promise<void> {
         ...(values.build ? { build: values.build } : {}),
         ...(values.url ? { url: values.url } : {}),
         ...(values.out ? { out: values.out } : {}),
+        ...(values.class ? { class: values.class } : {}),
+        force: values.force,
       });
     case "doctor":
       return runDoctor(config);

@@ -1811,7 +1811,7 @@ local function LibraryCard(canvas, index, build)
         c.aibaMeta:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 36)
         c.aibaBody = T.Label(c, T.FONTS.small, T.COLORS.text)
         c.aibaBody:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 58)
-        c.aibaButtons = { T.Button(c, "", 170, 30, "primary"), T.Button(c, "", 170, 30, "secondary") }
+        c.aibaButtons = { T.Button(c, "", 170, 30, "primary"), T.Button(c, "", 170, 30, "secondary"), T.Button(c, "", 140, 30, "ghost") }
         return c
     end)
     T.SetPanelColors(card, T.COLORS.card, T.COLORS.border)
@@ -1864,6 +1864,13 @@ local function LibraryCard(canvas, index, build)
     end, true, L("Adds the build and shows it next to your current character."))
     add:ClearAnchors(); add:SetAnchor(TOPLEFT, card, TOPLEFT, 16, height - 44)
     addCompare:ClearAnchors(); addCompare:SetAnchor(TOPLEFT, card, TOPLEFT, 194, height - 44)
+    local guide = card.aibaButtons[3]
+    guide:SetHidden(not build.url)
+    if build.url then
+        T.ConfigureButton(guide, L("Open guide"), "ghost", function() RequestOpenUnsafeURL(build.url) end, true,
+            L("Opens the full guide by its author in your browser."))
+        guide:ClearAnchors(); guide:SetAnchor(TOPLEFT, card, TOPLEFT, 372, height - 44)
+    end
     canvas:Place(card, 0, canvas.y)
     canvas.y = canvas.y + height + 8
 end
@@ -1899,10 +1906,10 @@ end
 local function RenderLibrary(canvas)
     local Library = ADDON.Library
     local info = Library.Info()
-    EsoHubLinks(canvas)
     if info.count == 0 then
+        EsoHubLinks(canvas)
         EmptyState(canvas, "libEmpty", T.ICONS.library, L("The community library is empty"),
-            L("Run \"aiba library sync\" in the companion to download community builds, then type /reloadui. You can also share your own builds from the Builds page."),
+            L("Run \"aiba library eso-hub\" (builds from eso-hub.com) or \"aiba library sync\" in the companion, then type /reloadui. You can also share your own builds from the Builds page."),
             { label = L("Go to Builds"), onClick = function() UI().ShowPage("builds") end })
         return
     end
@@ -1945,6 +1952,8 @@ local function RenderLibrary(canvas)
     end
     canvas:Text("libNote", T.Hex("muted", L("Library builds are checked and cleaned when loaded. Adding one never changes your character; use Equip on the Builds page for that.")),
         T.FONTS.tiny, T.COLORS.muted)
+    canvas:Space(8)
+    EsoHubLinks(canvas)
 end
 
 -- ---------------------------------------------------------------------------

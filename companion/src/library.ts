@@ -10,7 +10,7 @@ import { writeFileAtomic, type AddonResponse, type BuildRequest } from "./bridge
  */
 export const CODE_PREFIX = "AIBA1:";
 export const LIBRARY_GLOBAL = "AIBuildAdvisor_Library";
-export const MAX_LIBRARY_ENTRIES = 200;
+export const MAX_LIBRARY_ENTRIES = 300;
 export const DEFAULT_LIBRARY_URL = "https://raw.githubusercontent.com/Yacinetio/eso-ai-builder-advisor/master/library/index.json";
 const MAX_DOWNLOAD_BYTES = 2_000_000;
 
@@ -27,6 +27,7 @@ export interface SharedGear {
 export interface SharedBuild {
   name: string;
   author?: string;
+  url?: string;
   notes?: string;
   goal?: string;
   content?: string;
@@ -80,6 +81,7 @@ export function sanitizeBuild(raw: unknown): SharedBuild | null {
     champion: [],
   };
   put(build, "author", text(raw.author, 60));
+  put(build, "url", typeof raw.url === "string" && /^https:\/\/[^\s"<>]{1,200}$/.test(raw.url) ? raw.url : undefined);
   put(build, "notes", text(raw.notes, 400));
   put(build, "goal", text(raw.goal, 24));
   put(build, "content", text(raw.content, 24));
@@ -277,7 +279,7 @@ export function readLocalLibrary(dir = libraryDir()): SharedBuild[] {
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith(".json") && f !== COMMUNITY_FILE)
+    .filter((f) => f.endsWith(".json") && f !== COMMUNITY_FILE && !f.endsWith(".cache.json"))
     .sort()
     .flatMap((f) => readJsonBuilds(path.join(dir, f)));
 }

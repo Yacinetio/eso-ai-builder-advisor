@@ -74,7 +74,7 @@ Requirements: ESO on PC/Mac, [Node.js](https://nodejs.org) 20 or newer, and Git 
    - or bind a key under *Controls → AI Build Advisor*,
    - or click the floating launcher button (hide or show it with the **Icon** button at the top right of the window, or `/aiba launcher`).
 9. **Analyze.** On the Advisor page press **Analyze**. The UI reloads briefly to hand the build to the companion, and again to load the advice. Results appear on the AI Advice and Compare pages.
-10. **Optional, community builds:** run `aiba library sync` and type `/reloadui`, then open the **Library** page (`/aiba library`).
+10. **Optional, ready-made builds:** run `aiba library eso-hub` (top builds of every class from eso-hub.com, a few minutes the first time) and/or `aiba library sync` (community builds), type `/reloadui`, then open the **Library** page (`/aiba library`).
 
 To update later: `git pull`, `npm run build` in `companion`, then `aiba update-addon`, and `/reloadui` in game.
 
@@ -93,6 +93,7 @@ On macOS the steps are the same, with the ESO folder under `~/Documents/Elder Sc
 | `aiba export [name] [--out file]` | Writes the latest analysis as shareable Markdown |
 | `aiba doctor` | Shows the detected folders and connection state |
 | `aiba library sync` | Downloads the community builds and publishes them to the addon's Library page |
+| `aiba library eso-hub` | Imports the top builds of every class from eso-hub.com (with ESO-Hub's permission) into the Library; `--class <name>` for one class, `--force` to download again |
 | `aiba library add [--name n] [--author a] [--notes t] [--tags a,b] [--build saved]` | Turns your latest export (or a saved build) into a shareable build file, without your character name |
 | `aiba library import <file>` | Adds builds from a file or share code to your library |
 | `aiba library list`, `export [--out file]` | Lists your library, or writes it as one JSON file the in-game import box accepts |
