@@ -37,6 +37,16 @@ local DEFAULTS = {
         content = "trial",
         changeLevel = "moderate",
     },
+    settings = {
+        launcherScale = 100, -- percent
+        windowScale = 100,   -- percent
+        windowOpacity = 100, -- percent
+        fontSize = 100,      -- percent, applied on UI reload
+        highContrast = false, -- applied on UI reload
+        defaultGoal = "dps",
+        autoOpenResults = true,
+        model = "",           -- AI model override, empty = companion default
+    },
     request = nil,
     lastSeenResponseId = nil,
     done = { requestId = nil, items = {} },
@@ -47,6 +57,21 @@ local DEFAULTS = {
 
 function ADDON.Print(message)
     d("|cDDBB6B[" .. ADDON.displayName .. "]|r " .. tostring(message))
+end
+
+-- Localized text. The key is either a message id (lang/en.lua) or the English text itself;
+-- lookup order is the client language, then English, then the key.
+function ADDON.L(key, ...)
+    local strings = ADDON.Strings or {}
+    ADDON.language = ADDON.language or ADDON.Collector.GetLanguage()
+    local language = strings[ADDON.language]
+    local text = (language and language[key]) or (strings.en and strings.en[key]) or key
+    if select("#", ...) > 0 then return string.format(text, ...) end
+    return text
+end
+
+function ADDON.IsGamepadMode()
+    return type(IsInGamepadPreferredMode) == "function" and IsInGamepadPreferredMode() == true
 end
 
 function ADDON.FindById(list, id)
@@ -66,6 +91,39 @@ end
 function ADDON.IsConnected()
     local status = ADDON.GetStatus()
     return status ~= nil and status.connected == true
+end
+
+-- "missing" (never reported), "stopped" (reported that it shut down) or "ok".
+function ADDON.GetCompanionHealth()
+    local status = ADDON.GetStatus()
+    if not status then return "missing" end
+    if status.companionRunning == false then return "stopped" end
+    return "ok"
+end
+
+function ADDON.FormatAge(seconds)
+    seconds = math.max(0, math.floor(seconds or 0))
+    if seconds < 60 then return ADDON.L("just now") end
+    if seconds < 3600 then return ADDON.L("%d min ago", math.floor(seconds / 60)) end
+    if seconds < 86400 then return ADDON.L("%d h ago", math.floor(seconds / 3600)) end
+    return ADDON.L("%d d ago", math.floor(seconds / 86400))
+end
+
+-- Text like "Last companion update: 5 min ago", or nil when the companion never wrote a status.
+function ADDON.GetLastSeenText()
+    local status = ADDON.GetStatus()
+    if not status or type(status.updatedAt) ~= "number" then return nil end
+    return ADDON.L("Last companion update: %s", ADDON.FormatAge(GetTimeStamp() - status.updatedAt))
+end
+
+-- "Tokens: 1234 in / 456 out - cost about $0.0123", or nil when the provider reported no usage.
+function ADDON.FormatUsage(usage)
+    if type(usage) ~= "table" or type(usage.promptTokens) ~= "number" or type(usage.completionTokens) ~= "number" then return nil end
+    local text = ADDON.L("Tokens: %d in / %d out", usage.promptTokens, usage.completionTokens)
+    if type(usage.costUsd) == "number" then
+        text = text .. "  -  " .. ADDON.L("cost about $%s", string.format("%.4f", usage.costUsd))
+    end
+    return text
 end
 
 function ADDON.GetPendingRequest()
@@ -115,19 +173,47 @@ function ADDON.ConnectAI()
     local url = (status and status.connectUrl) or ADDON.defaultConnectUrl
     if type(RequestOpenUnsafeURL) == "function" then
         RequestOpenUnsafeURL(url)
-        ADDON.Print("Confirm the dialog to open the sign-in page. The companion app must be running.")
+        ADDON.Print(ADDON.L("CONNECT_CONFIRM"))
     else
-        ADDON.Print("Open this URL in your browser to connect: " .. url)
+        ADDON.Print(ADDON.L("CONNECT_URL", url))
     end
 end
 
-function ADDON.SubmitAnalysis()
+function ADDON.NewRequest()
     local request = ADDON.Collector.Collect(ADDON.sv.preferences)
-    ADDON.sv.request = request
+    local model = ADDON.sv.settings.model
+    if type(model) == "string" and model ~= "" then request.model = model end
+    return request
+end
+
+function ADDON.SubmitAnalysis()
+    ADDON.sv.request = ADDON.NewRequest()
     ADDON.sv.lastPage = "advice"
-    ADDON.Print("Build captured. Reloading UI to send it to the companion...")
+    ADDON.Print(ADDON.L("BUILD_CAPTURED"))
     -- SavedVariables are only flushed to disk on reload/logout.
     zo_callLater(function() ReloadUI("ingame") end, 600)
+end
+
+-- Asks the AI about one suggestion of the current results. kind is "why" or "alternative".
+function ADDON.SubmitFollowUp(kind, index)
+    local response = ADDON.GetMatchingResponse()
+    if not response or response.state ~= "done" then return end
+    local request = ADDON.NewRequest()
+    request.followUp = { kind = kind, index = index }
+    ADDON.sv.request = request
+    ADDON.sv.lastPage = "advice"
+    ADDON.Print(ADDON.L("FOLLOWUP_SENT"))
+    zo_callLater(function() ReloadUI("ingame") end, 600)
+end
+
+-- Answers received for a suggestion, oldest first.
+function ADDON.GetFollowUps(response, index)
+    local answers = {}
+    if type(response) ~= "table" or type(response.followUps) ~= "table" then return answers end
+    for _, answer in ipairs(response.followUps) do
+        if answer.index == index then answers[#answers + 1] = answer end
+    end
+    return answers
 end
 
 function ADDON.ReloadForResults()
@@ -153,10 +239,10 @@ local function OnPlayerActivated()
     EVENT_MANAGER:UnregisterForEvent(ADDON.name .. "_Activated", EVENT_PLAYER_ACTIVATED)
     local state = ADDON.GetRequestState()
     if ADDON.HasUnseenResults() then
-        ADDON.Print("Your AI recommendations are ready!")
-        ADDON.UI.Open("advice")
+        ADDON.Print(ADDON.L("RESULTS_READY"))
+        if ADDON.sv.settings.autoOpenResults then ADDON.UI.Open("advice") end
     elseif state == "waiting" or state == "analyzing" then
-        ADDON.Print("Your build was sent. Press |cDDBB6BCheck for results|r in the Advice tab once the companion is done.")
+        ADDON.Print(ADDON.L("BUILD_SENT"))
     end
     ADDON.UI.RefreshLauncher()
 end
@@ -176,9 +262,11 @@ local function HandleSlashCommand(args)
     elseif command == "launcher" then
         ADDON.sv.launcher.shown = not ADDON.sv.launcher.shown
         ADDON.UI.RefreshLauncher()
-        ADDON.Print("Launcher button " .. (ADDON.sv.launcher.shown and "shown." or "hidden."))
+        ADDON.Print(ADDON.sv.launcher.shown and ADDON.L("LAUNCHER_SHOWN") or ADDON.L("LAUNCHER_HIDDEN"))
+    elseif command == "settings" then
+        ADDON.Settings.Open()
     else
-        ADDON.Print("Commands: /aiba [show | character | gear | skills | champion | advice | connect | analyze | launcher]")
+        ADDON.Print(ADDON.L("COMMANDS"))
     end
 end
 
@@ -189,7 +277,11 @@ local function OnAddOnLoaded(_, addonName)
     ADDON.sv = ZO_SavedVars:NewAccountWide("AIBuildAdvisor_SV", 1, nil, DEFAULTS)
     SLASH_COMMANDS["/aiba"] = HandleSlashCommand
 
+    -- Fonts and colors must be set before any control is created.
+    ADDON.Settings.ApplyAppearance()
     ADDON.UI.Init()
+    ADDON.Settings.ApplyWindow()
+    ADDON.Settings.RegisterPanel()
     EVENT_MANAGER:RegisterForEvent(ADDON.name .. "_Activated", EVENT_PLAYER_ACTIVATED, OnPlayerActivated)
 end
 

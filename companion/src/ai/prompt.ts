@@ -1,4 +1,5 @@
-import type { BuildRequest } from "../bridge.js";
+import type { AddonResponse, BuildRequest, FollowUpRequest } from "../bridge.js";
+import { formatChecks, runChecks } from "../checks.js";
 import { CATEGORIES, MAX_SUGGESTIONS } from "./schema.js";
 
 export interface ChatMessage {
@@ -17,6 +18,7 @@ const CHANGE_LEVEL_RULES: Record<string, string> = {
 
 const SYSTEM_PROMPT = `You are an expert Elder Scrolls Online (ESO) theorycrafter.
 You receive a JSON export of a player's character (gear, sets, traits, enchants, skill bars, purchased passives and skill lines, champion points, attributes, stats and active buffs) plus their goal.
+The export also contains "armorWeights" (light/medium/heavy piece counts), "consumables" (mundus stone, food, quickslotted potion; a missing entry means none was detected), an optional "companion" and item flags such as "mythic". Poison items use the "poison" and "backupPoison" slots. A skill line with "subclass": true is a class line from a different class than the character (subclassing).
 Give concrete, actionable advice to reach the goal while respecting how much the player accepts to change.
 
 Rules:
@@ -45,6 +47,56 @@ Respond with ONLY a JSON object, no markdown, matching:
   "warnings": string[]
 }`;
 
+const LANGUAGE_NAMES: Record<string, string> = {
+  de: "German",
+  fr: "French",
+  es: "Spanish",
+  ru: "Russian",
+  zh: "Chinese",
+  ja: "Japanese",
+};
+
+/** Instruction asking the model to answer in the player's client language (empty for English/unknown). */
+export function languageInstruction(code: unknown): string {
+  const name = typeof code === "string" ? LANGUAGE_NAMES[code.toLowerCase()] : undefined;
+  if (!name) return "";
+  return `Language: write every player-facing text (summary, archetype, title, current, recommended, reason, warnings) in ${name}. Keep the JSON keys and the "category" and "priority" values in English. Use the exact item, set and skill names from the export.`;
+}
+
+const FOLLOW_UP_PROMPT = `You are an expert Elder Scrolls Online (ESO) theorycrafter answering a follow-up about one suggestion you made earlier.
+Answer in plain text (no JSON, no markdown), at most 600 characters, concrete and specific to the player's exported build. Do not invent stats; say so when unsure.`;
+
+const FOLLOW_UP_QUESTIONS = {
+  why: "Explain why this change helps my goal and how much it matters compared with my other options.",
+  alternative:
+    "Suggest one or two alternatives to the recommended change that fit the same goal and change level, and when each is better.",
+} as const;
+
+/** Conversation for a "Why?" / "Alternative?" follow-up about one suggestion of a previous response. */
+export function buildFollowUpMessages(request: BuildRequest, base: AddonResponse, followUp: FollowUpRequest): ChatMessage[] {
+  const suggestion = base.suggestions?.[followUp.index - 1];
+  if (!suggestion) throw new Error(`Suggestion ${followUp.index} is not in the previous analysis. Run a full analysis first.`);
+  const { id: _id, createdAt: _createdAt, preferences: _prefs, followUp: _followUp, model: _model, ...build } = request;
+  const prefs = request.preferences ?? {};
+  const context = [
+    `Goal: ${String(prefs.goal ?? "dps").toUpperCase()}`,
+    `Content: ${String(prefs.content ?? "any")}`,
+    `Change level: ${CHANGE_LEVEL_RULES[String(prefs.changeLevel ?? "moderate")] ?? CHANGE_LEVEL_RULES.moderate}`,
+    languageInstruction(request.language),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return [
+    { role: "system", content: FOLLOW_UP_PROMPT },
+    {
+      role: "user",
+      content:
+        `${context}\n\nCharacter export (JSON):\n${JSON.stringify(build)}\n\n` +
+        `Earlier suggestion:\n${JSON.stringify(suggestion)}\n\n${FOLLOW_UP_QUESTIONS[followUp.kind]}`,
+    },
+  ];
+}
+
 export function buildMessages(request: BuildRequest): ChatMessage[] {
   const prefs = request.preferences ?? {};
   const changeLevel = String(prefs.changeLevel ?? "moderate");
@@ -52,11 +104,15 @@ export function buildMessages(request: BuildRequest): ChatMessage[] {
     `Goal: ${String(prefs.goal ?? "dps").toUpperCase()}`,
     `Content: ${String(prefs.content ?? "any")}`,
     `Change level: ${CHANGE_LEVEL_RULES[changeLevel] ?? CHANGE_LEVEL_RULES.moderate}`,
-  ].join("\n");
+    languageInstruction(request.language),
+  ]
+    .filter(Boolean)
+    .join("\n");
 
-  const { id: _id, createdAt: _createdAt, preferences: _prefs, ...build } = request;
+  const { id: _id, createdAt: _createdAt, preferences: _prefs, model: _model, followUp: _followUp, ...build } = request;
+  const checks = formatChecks(runChecks(request));
   return [
     { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: `${goalText}\n\nCharacter export (JSON):\n${JSON.stringify(build)}` },
+    { role: "user", content: `${goalText}\n\n${checks ? `${checks}\n\n` : ""}Character export (JSON):\n${JSON.stringify(build)}` },
   ];
 }

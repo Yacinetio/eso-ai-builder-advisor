@@ -42,7 +42,12 @@ local EQUIP_SLOTS = {
     { key = "offHand",    slot = EQUIP_SLOT_OFF_HAND },
     { key = "backupMain", slot = EQUIP_SLOT_BACKUP_MAIN },
     { key = "backupOff",  slot = EQUIP_SLOT_BACKUP_OFF },
+    { key = "poison",       slot = EQUIP_SLOT_POISON },
+    { key = "backupPoison", slot = EQUIP_SLOT_BACKUP_POISON },
 }
+
+-- Body slots that carry a light/medium/heavy armor weight (jewelry and weapons do not).
+local ARMOR_SLOT_KEYS = { head = true, shoulders = true, chest = true, hands = true, waist = true, legs = true, feet = true }
 
 local STATS = {
     { key = "maxHealth",        stat = STAT_HEALTH_MAX },
@@ -83,6 +88,7 @@ Collector.SLOT_LABELS = {
     head = "Head", shoulders = "Shoulders", chest = "Chest", hands = "Hands", waist = "Waist",
     legs = "Legs", feet = "Feet", neck = "Neck", ring1 = "Ring", ring2 = "Ring",
     mainHand = "Main hand", offHand = "Off hand", backupMain = "Backup main", backupOff = "Backup off",
+    poison = "Poison", backupPoison = "Backup poison",
 }
 
 local function CollectItem(slotInfo, forUi)
@@ -98,6 +104,9 @@ local function CollectItem(slotInfo, forUi)
         quality = enumString("SI_ITEMDISPLAYQUALITY", qualityId),
         requiredCP = safe(GetItemLinkRequiredChampionPoints, link),
     }
+    if qualityId ~= nil and qualityId == ITEM_DISPLAY_QUALITY_MYTHIC_OVERRIDE then
+        item.mythic = true
+    end
     if forUi then
         item.link = link
         item.icon = safe(GetItemLinkIcon, link)
@@ -108,8 +117,10 @@ local function CollectItem(slotInfo, forUi)
     item.trait = enumString("SI_ITEMTRAITTYPE", traitType)
 
     local armorType = safe(GetItemLinkArmorType, link)
+    local weightId
     if armorType and armorType ~= ARMORTYPE_NONE then
         item.armorType = enumString("SI_ARMORTYPE", armorType)
+        if ARMOR_SLOT_KEYS[slotInfo.key] then weightId = armorType end
     end
 
     local weaponType = safe(GetItemLinkWeaponType, link)
@@ -129,15 +140,29 @@ local function CollectItem(slotInfo, forUi)
         item.setMax = maxEquipped
     end
 
-    return item
+    return item, weightId
+end
+
+-- Counts of light/medium/heavy pieces among the seven armor slots.
+local function NewWeightCounts()
+    return { light = 0, medium = 0, heavy = 0 }
+end
+
+local function CountWeight(counts, weightId)
+    if weightId == nil then return end
+    if ARMORTYPE_LIGHT ~= nil and weightId == ARMORTYPE_LIGHT then counts.light = counts.light + 1
+    elseif ARMORTYPE_MEDIUM ~= nil and weightId == ARMORTYPE_MEDIUM then counts.medium = counts.medium + 1
+    elseif ARMORTYPE_HEAVY ~= nil and weightId == ARMORTYPE_HEAVY then counts.heavy = counts.heavy + 1
+    end
 end
 
 function Collector.CollectGear(forUi)
-    local gear, sets = {}, {}
+    local gear, sets, weights = {}, {}, NewWeightCounts()
     for _, slotInfo in ipairs(EQUIP_SLOTS) do
-        local item = CollectItem(slotInfo, forUi)
+        local item, weightId = CollectItem(slotInfo, forUi)
         if item then
             gear[#gear + 1] = item
+            CountWeight(weights, weightId)
             if item.set then
                 sets[item.set] = { equipped = item.setEquipped, max = item.setMax }
             end
@@ -148,7 +173,7 @@ function Collector.CollectGear(forUi)
         setList[#setList + 1] = { name = name, equipped = info.equipped, max = info.max }
     end
     table.sort(setList, function(a, b) return a.name < b.name end)
-    return gear, setList
+    return gear, setList, weights
 end
 
 local function CollectBar(hotbarCategory, forUi)
@@ -189,6 +214,7 @@ end
 -- Purchased passives grouped by skill line. Also reveals subclass skill lines.
 function Collector.CollectSkillLines()
     local lines = {}
+    local playerClassId = safe(GetUnitClassId, "player")
     local numTypes = safe(GetNumSkillTypes) or 0
     for skillType = 1, numTypes do
         local numLines = safe(GetNumSkillLines, skillType) or 0
@@ -207,13 +233,21 @@ function Collector.CollectSkillLines()
                 end
             end
             if #passives > 0 or purchasedActives > 0 then
-                lines[#lines + 1] = {
+                local line = {
                     skillType = enumString("SI_SKILLTYPE", skillType),
                     name = fmt(lineName),
                     rank = lineRank,
                     passives = passives,
                     purchasedActives = purchasedActives,
                 }
+                -- Class lines of another class are subclass lines. The class-id lookup is optional (unverified on live).
+                if skillType == SKILL_TYPE_CLASS then
+                    local lineClassId = safe(GetSkillLineClassId, skillType, lineIndex)
+                    if type(lineClassId) == "number" and type(playerClassId) == "number" then
+                        line.subclass = lineClassId ~= playerClassId
+                    end
+                end
+                lines[#lines + 1] = line
             end
         end
     end
@@ -262,25 +296,81 @@ function Collector.CollectStats()
     return stats
 end
 
+-- Mundus stones have no dedicated API: they are permanent buffs whose icon (or English name) says "mundus"/"Boon".
+local function IsMundusBuff(name, icon, permanent)
+    if not permanent then return false end
+    if type(icon) == "string" and icon:lower():find("mundus", 1, true) then return true end
+    return type(name) == "string" and name:find("^Boon:") ~= nil
+end
+
+local MIN_FOOD_SECONDS = 600
+
 -- Long-duration buffs include mundus stone, food/drink and passive effects.
 function Collector.CollectBuffs()
     local buffs = {}
     local count = safe(GetNumBuffs, "player") or 0
     for i = 1, count do
         if #buffs >= MAX_BUFFS then break end
-        local name, timeStarted, timeEnding, _, _, _, _, _, _, _, abilityId = safe(GetUnitBuffInfo, "player", i)
+        local name, timeStarted, timeEnding, _, _, icon, _, _, _, _, abilityId = safe(GetUnitBuffInfo, "player", i)
         if name and name ~= "" then
             local permanent = timeStarted == timeEnding
             local remaining = (not permanent and timeEnding) and math.max(0, timeEnding - GetFrameTimeSeconds()) or nil
+            local kind
+            if IsMundusBuff(name, icon, permanent) then
+                kind = "mundus"
+            elseif not permanent and timeStarted and timeEnding and (timeEnding - timeStarted) >= MIN_FOOD_SECONDS then
+                kind = "food"
+            end
             buffs[#buffs + 1] = {
                 name = fmt(name),
                 abilityId = abilityId,
                 permanent = permanent,
                 remainingSeconds = remaining and math.floor(remaining) or nil,
+                kind = kind,
             }
         end
     end
     return buffs
+end
+
+-- Summary of what the player prepared before the fight: mundus, food/drink and quickslotted potion.
+function Collector.CollectConsumables(buffs)
+    local consumables = {}
+    for _, buff in ipairs(buffs or {}) do
+        if buff.kind == "mundus" and not consumables.mundus then
+            consumables.mundus = buff.name
+        elseif buff.kind == "food" and not consumables.food then
+            consumables.food = buff.name
+        end
+    end
+
+    local slot = safe(GetCurrentQuickslot)
+    if slot and HOTBAR_CATEGORY_QUICKSLOT_WHEEL ~= nil then
+        local link = safe(GetSlotItemLink, slot, HOTBAR_CATEGORY_QUICKSLOT_WHEEL)
+        if link and link ~= "" then
+            local itemType = safe(GetItemLinkItemType, link)
+            local name = fmt(safe(GetItemLinkName, link))
+            if itemType ~= nil and itemType == ITEMTYPE_POTION then
+                consumables.potion = name
+            else
+                consumables.quickslot = name
+            end
+        end
+    end
+    return consumables
+end
+
+-- Active companion (and its name) if any.
+function Collector.CollectCompanion()
+    if safe(HasActiveCompanion) ~= true then return nil end
+    return { active = true, name = fmt(safe(GetCompanionName, safe(GetActiveCompanionDefId))) }
+end
+
+-- Client language code ("en", "de", "fr", ...), used for localization and to ask the AI to answer in it.
+function Collector.GetLanguage()
+    local language = safe(GetCVar, "language.2")
+    if type(language) ~= "string" or language == "" then return "en" end
+    return language:lower()
 end
 
 function Collector.NewRequestId()
@@ -288,26 +378,31 @@ function Collector.NewRequestId()
 end
 
 function Collector.Collect(preferences)
-    local gear, sets = Collector.CollectGear()
+    local gear, sets, armorWeights = Collector.CollectGear()
     local prefs = preferences or {}
+    local buffs = Collector.CollectBuffs()
     return {
         schemaVersion = 1,
         id = Collector.NewRequestId(),
         createdAt = GetTimeStamp(),
         addonVersion = ADDON.version,
+        language = Collector.GetLanguage(),
         preferences = {
             goal = prefs.goal,
             content = prefs.content,
             changeLevel = prefs.changeLevel,
         },
         character = Collector.CollectCharacter(),
+        companion = Collector.CollectCompanion(),
         gear = gear,
+        armorWeights = armorWeights,
         sets = sets,
         skillBars = Collector.CollectSkillBars(),
         skillLines = Collector.CollectSkillLines(),
         champion = Collector.CollectChampion(),
         attributes = Collector.CollectAttributes(),
         stats = Collector.CollectStats(),
-        buffs = Collector.CollectBuffs(),
+        buffs = buffs,
+        consumables = Collector.CollectConsumables(buffs),
     }
 end

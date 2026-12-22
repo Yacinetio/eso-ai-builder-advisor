@@ -43,12 +43,17 @@ for (const file of luaFiles(addonDir)) {
   visit(ast.body);
 }
 
-// Every file referenced by the manifest must exist.
+// Every file referenced by the manifest must exist (for every language the client may load).
+const LANGUAGES = ["en", "de", "fr", "es", "ru", "zh", "ja"];
 const manifest = fs.readFileSync(path.join(addonDir, "AIBuildAdvisor.txt"), "utf8");
 for (const line of manifest.split(/\r?\n/).map((l) => l.trim())) {
-  if (line && !line.startsWith("#") && !fs.existsSync(path.join(addonDir, line))) {
-    console.error(`manifest: missing file ${line}`);
-    failures++;
+  if (!line || line.startsWith("#")) continue;
+  const files = line.includes("$(language)") ? LANGUAGES.map((l) => line.replace("$(language)", l)) : [line];
+  for (const file of files) {
+    if (!fs.existsSync(path.join(addonDir, file))) {
+      console.error(`manifest: missing file ${file}`);
+      failures++;
+    }
   }
 }
 

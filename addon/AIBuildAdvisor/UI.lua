@@ -48,7 +48,7 @@ local function CreateHeader(win)
     title:SetAnchor(TOPLEFT, logo, TOPRIGHT, 12, 2)
 
     local subtitle = T.Label(header, T.FONTS.small, T.COLORS.muted)
-    subtitle:SetText("Your personal ESO theorycrafter, powered by AI")
+    subtitle:SetText(ADDON.L("Your personal ESO theorycrafter, powered by AI"))
     subtitle:SetAnchor(TOPLEFT, title, BOTTOMLEFT, 0, 0)
 
     local close = wm:CreateControlFromVirtual("AIBA_WindowClose", header, "ZO_CloseButton")
@@ -66,24 +66,29 @@ local function CreateHeader(win)
     UI.connectionText = T.Label(UI.connectionPill, T.FONTS.small)
     UI.connectionText:SetAnchor(LEFT, UI.connectionDot, RIGHT, 8, -1)
     T.Tooltip(UI.connectionPill, function()
+        local L = ADDON.L
         local status = ADDON.GetStatus()
-        if not status then return "Companion app not detected. Start it, then /reloadui." end
-        local lines = { status.connected and "Connected" or "Not connected" }
-        if status.model then lines[#lines + 1] = "Model: " .. tostring(status.model) end
-        if status.companionVersion then lines[#lines + 1] = "Companion v" .. tostring(status.companionVersion) end
+        if not status then return L("Companion app not detected. Start it, then /reloadui.") end
+        local lines = { status.connected and L("Connected") or L("Not connected") }
+        if status.model then lines[#lines + 1] = L("Model: %s", tostring(status.model)) end
+        if status.companionVersion then lines[#lines + 1] = L("Companion v%s", tostring(status.companionVersion)) end
+        if status.companionRunning == false then lines[#lines + 1] = L("The companion is stopped.") end
+        local lastSeen = ADDON.GetLastSeenText()
+        if lastSeen then lines[#lines + 1] = lastSeen end
         return table.concat(lines, "\n")
     end)
 end
 
 function UI.RefreshConnection()
+    local L = ADDON.L
     local status = ADDON.GetStatus()
     local color, text
     if not status then
-        color, text = T.COLORS.bad, "Companion offline"
+        color, text = T.COLORS.bad, L("Companion offline")
     elseif status.connected then
-        color, text = T.COLORS.ok, "Connected - " .. tostring(status.provider or "AI")
+        color, text = T.COLORS.ok, L("Connected - %s", tostring(status.provider or "AI"))
     else
-        color, text = T.COLORS.warn, "Not connected"
+        color, text = T.COLORS.warn, L("Not connected")
     end
     UI.connectionDot:SetColor(T.Unpack(color))
     UI.connectionText:SetText(text)
@@ -108,7 +113,7 @@ local function CreateNavButton(sidebar, pageId, def, index)
     button.icon:SetAnchor(LEFT, button, LEFT, 14, 0)
 
     button.label = T.Label(button, T.FONTS.h3)
-    button.label:SetText(def.navLabel or def.title)
+    button.label:SetText(ADDON.L(def.navLabel or def.title))
     button.label:SetAnchor(LEFT, button.icon, RIGHT, 10, -1)
 
     button.badge = T.Pill(button)
@@ -156,10 +161,10 @@ local function CreateSidebar(win)
     end
 
     local version = T.Label(sidebar, T.FONTS.tiny, T.COLORS.muted)
-    version:SetText("v" .. ADDON.version .. "  -  /aiba for commands")
+    version:SetText(ADDON.L("v%s  -  /aiba for commands", ADDON.version))
     version:SetAnchor(BOTTOMLEFT, sidebar, BOTTOMLEFT, 16, -12)
 
-    UI.sidebarConnect = T.Button(sidebar, "Connect AI", SIDEBAR_W - 32, 34, "secondary", ADDON.ConnectAI)
+    UI.sidebarConnect = T.Button(sidebar, ADDON.L("Connect AI"), SIDEBAR_W - 32, 34, "secondary", ADDON.ConnectAI)
     UI.sidebarConnect:SetAnchor(BOTTOMLEFT, version, TOPLEFT, 0, -10)
 end
 
@@ -175,9 +180,9 @@ function UI.RefreshNav()
         end
     end
     local connected = ADDON.IsConnected()
-    T.ConfigureButton(UI.sidebarConnect, connected and "Reconnect AI" or "Connect AI",
+    T.ConfigureButton(UI.sidebarConnect, connected and ADDON.L("Reconnect AI") or ADDON.L("Connect AI"),
         connected and "ghost" or "primary", nil, true,
-        "Opens the sign-in page of your AI provider in your browser.")
+        ADDON.L("Opens the sign-in page of your AI provider in your browser."))
 end
 
 -- ---------------------------------------------------------------------------
@@ -250,9 +255,9 @@ local function CreateModal(win)
     UI.modalText:SetAnchor(TOPLEFT, UI.modalTitle, BOTTOMLEFT, 0, 12)
     UI.modalText:SetWidth(432)
 
-    UI.modalCancel = T.Button(box, "Cancel", 140, 36, "ghost", function() overlay:SetHidden(true) end)
+    UI.modalCancel = T.Button(box, ADDON.L("Cancel"), 140, 36, "ghost", function() overlay:SetHidden(true) end)
     UI.modalCancel:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -180, -20)
-    UI.modalConfirm = T.Button(box, "Confirm", 150, 36, "primary")
+    UI.modalConfirm = T.Button(box, ADDON.L("Confirm"), 150, 36, "primary")
     UI.modalConfirm:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -20, -20)
 end
 
@@ -298,7 +303,7 @@ local function CreateLauncher()
     launcher:SetHandler("OnMouseEnter", function(self)
         frame:SetCenterColor(T.Unpack(T.COLORS.cardActive))
         InitializeTooltip(InformationTooltip, self, LEFT, -6, 0)
-        SetTooltipText(InformationTooltip, ADDON.displayName .. "\n|c9E9A8FClick to open, drag to move. /aiba launcher to hide.|r")
+        SetTooltipText(InformationTooltip, ADDON.displayName .. "\n|c9E9A8F" .. ADDON.L("Click to open, drag to move. /aiba launcher to hide.") .. "|r")
     end)
     launcher:SetHandler("OnMouseExit", function()
         frame:SetCenterColor(T.Unpack(T.COLORS.header))
@@ -389,6 +394,10 @@ function UI.IsOpen()
 end
 
 function UI.Open(pageId)
+    if ADDON.IsGamepadMode() then
+        ADDON.Print(ADDON.L("GAMEPAD_UNSUPPORTED"))
+        return
+    end
     if pageId then UI.ShowPage(pageId, true) end
     if UI.scene then
         SCENE_MANAGER:Show(SCENE_NAME)
@@ -427,8 +436,8 @@ function UI.Refresh()
     local pageId = UI.currentPage
     local def = ADDON.Pages.DEFS[pageId]
     UI.pageIcon:SetTexture(def.icon)
-    UI.pageTitle:SetText(def.title)
-    UI.pageSubtitle:SetText(def.subtitle or "")
+    UI.pageTitle:SetText(ADDON.L(def.title))
+    UI.pageSubtitle:SetText(def.subtitle and ADDON.L(def.subtitle) or "")
 
     local action = def.action and def.action()
     if action then

@@ -48,12 +48,17 @@ export class EsoVm {
   }
 
   /** Loads the addon files in manifest order (like the game client does). */
-  loadAddon(addonDir = ADDON_SOURCE): void {
+  loadAddon(addonDir = ADDON_SOURCE, language = "en"): void {
     const manifest = fs.readFileSync(path.join(addonDir, "AIBuildAdvisor.txt"), "utf8");
     for (const raw of manifest.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line || line.startsWith("#")) continue;
-      if (line.endsWith(".lua")) this.runFile(path.join(addonDir, ...line.split("/")));
+      if (line.endsWith(".lua")) {
+        // $(language) is expanded by the client; the file may not exist for every language.
+        const file = path.join(addonDir, ...line.replace("$(language)", language).split("/"));
+        if (fs.existsSync(file)) this.runFile(file);
+        else if (!line.includes("$(language)")) throw new Error(`missing addon file ${line}`);
+      }
     }
   }
 

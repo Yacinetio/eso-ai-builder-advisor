@@ -28,8 +28,13 @@ EQUIP_SLOT_HEAD, EQUIP_SLOT_NECK, EQUIP_SLOT_CHEST, EQUIP_SLOT_SHOULDERS = 0, 1,
 EQUIP_SLOT_MAIN_HAND, EQUIP_SLOT_OFF_HAND, EQUIP_SLOT_WAIST, EQUIP_SLOT_LEGS = 4, 5, 6, 8
 EQUIP_SLOT_FEET, EQUIP_SLOT_RING1, EQUIP_SLOT_RING2, EQUIP_SLOT_HAND = 9, 11, 12, 16
 EQUIP_SLOT_BACKUP_MAIN, EQUIP_SLOT_BACKUP_OFF = 20, 21
-ARMORTYPE_NONE, WEAPONTYPE_NONE = 0, 0
-HOTBAR_CATEGORY_PRIMARY, HOTBAR_CATEGORY_BACKUP, HOTBAR_CATEGORY_CHAMPION = 0, 1, 13
+EQUIP_SLOT_POISON, EQUIP_SLOT_BACKUP_POISON = 13, 14
+ARMORTYPE_NONE, ARMORTYPE_LIGHT, ARMORTYPE_MEDIUM, ARMORTYPE_HEAVY = 0, 1, 2, 3
+WEAPONTYPE_NONE = 0
+ITEM_DISPLAY_QUALITY_MYTHIC_OVERRIDE = 6
+ITEMTYPE_POTION = 7
+SKILL_TYPE_CLASS = 1
+HOTBAR_CATEGORY_PRIMARY, HOTBAR_CATEGORY_BACKUP, HOTBAR_CATEGORY_CHAMPION, HOTBAR_CATEGORY_QUICKSLOT_WHEEL = 0, 1, 13, 14
 ACTION_TYPE_ABILITY, ACTION_TYPE_CRAFTED_ABILITY = 1, 13
 ATTRIBUTE_HEALTH, ATTRIBUTE_MAGICKA, ATTRIBUTE_STAMINA = 1, 2, 3
 STAT_HEALTH_MAX, STAT_MAGICKA_MAX, STAT_STAMINA_MAX = 7, 4, 29
@@ -70,6 +75,7 @@ function Control:GetParent() return self.parent end
 function Control:SetHidden(hidden) self.hidden = hidden and true or false end
 function Control:IsHidden() return self.hidden end
 function Control:SetAlpha(alpha) assertNumber(alpha, "alpha"); self.alpha = alpha end
+function Control:SetScale(scale) assertNumber(scale, "scale"); self.scale = scale end
 function Control:SetText(text)
     assert(text ~= nil, "SetText(nil) on " .. self.name)
     self.text = tostring(text)
@@ -305,7 +311,9 @@ local ITEMS = {
     [EQUIP_SLOT_NECK] = { "Kinras's Necklace", "Kinras's Wrath", 3, 108 },
     [EQUIP_SLOT_RING1] = { "Ring of the Wild Hunt", nil, 0, 109 },
     [EQUIP_SLOT_MAIN_HAND] = { "Maelstrom Dual Daggers", nil, 0, 110 },
+    [EQUIP_SLOT_POISON] = { "Lethal Poison", nil, 0, 111 },
 }
+local POTION_LINK = "|H1:item:201:0:0|h|h"
 local function itemFromLink(link)
     local id = tonumber(link:match("item:(%d+)"))
     for _, item in pairs(ITEMS) do if item[4] == id then return item end end
@@ -315,13 +323,32 @@ function GetItemLink(bag, slot)
     local item = ITEMS[slot]
     return item and ("|H1:item:" .. item[4] .. ":363:50|h|h") or ""
 end
-function GetItemLinkName(link) return itemFromLink(link)[1] end
+function GetItemLinkName(link)
+    if link == POTION_LINK then return "Crown Tri-Restoration Potion" end
+    return itemFromLink(link)[1]
+end
 function GetItemLinkItemId(link) return itemFromLink(link)[4] end
-function GetItemLinkDisplayQuality(link) return 5 end
+-- The ring is mythic.
+function GetItemLinkDisplayQuality(link) return itemFromLink(link)[4] == 109 and 6 or 5 end
 function GetItemLinkRequiredChampionPoints(link) return 160 end
 function GetItemLinkIcon(link) return "/esoui/art/icons/gear_" .. itemFromLink(link)[4] .. ".dds" end
 function GetItemLinkTraitInfo(link) return 18, "Divines" end
-function GetItemLinkArmorType(link) return 1 end
+-- Ids 101-104 are heavy, 105-107 medium, jewelry/weapons/poison have no armor weight.
+function GetItemLinkArmorType(link)
+    local id = itemFromLink(link)[4]
+    if id <= 104 then return ARMORTYPE_HEAVY end
+    if id <= 107 then return ARMORTYPE_MEDIUM end
+    return ARMORTYPE_NONE
+end
+function GetItemLinkItemType(link) return link == POTION_LINK and ITEMTYPE_POTION or 1 end
+function GetCurrentQuickslot() return 1 end
+function GetSlotItemLink(slot, category)
+    assert(category == HOTBAR_CATEGORY_QUICKSLOT_WHEEL, "quickslot category expected")
+    return POTION_LINK
+end
+function HasActiveCompanion() return true end
+function GetActiveCompanionDefId() return 9245 end
+function GetCompanionName(defId) return "Bastian Hallix" end
 function GetItemLinkWeaponType(link) return WEAPONTYPE_NONE end
 function GetItemLinkEnchantInfo(link) return true, "Glyph of Magicka", "Adds 868 Maximum Magicka" end
 function GetItemLinkSetInfo(link, equipped)
@@ -355,11 +382,13 @@ function GetNumPointsSpentOnChampionSkill(id) return 50 end
 function GetPlayerChampionPointsEarned() return 1850 end
 
 local SKILLS = {
-    { "Class", { { "Ardent Flame", 50, { { "Combustion", true, true, 2 }, { "Warrior's Fury", true, true, 2 }, { "Molten Whip", false, true, 4 } } } } },
+    { "Class", { { "Ardent Flame", 50, { { "Combustion", true, true, 2 }, { "Warrior's Fury", true, true, 2 }, { "Molten Whip", false, true, 4 } } },
+                 { "Herald of the Tome", 3, { { "Fated Fortune", true, true, 1 } } } } },
     { "Weapon", { { "Dual Wield", 50, { { "Slaughter", true, true, 2 }, { "Twin Blade and Blunt", true, true, 2 } } },
                   { "Bow", 12, { { "Long Shots", true, false, 0 } } } } },
 }
 function GetNumSkillTypes() return #SKILLS end
+function GetSkillLineClassId(t, l) return (t == SKILL_TYPE_CLASS and l == 2) and 117 or GetUnitClassId() end
 function GetNumSkillLines(t) return #SKILLS[t][2] end
 function GetSkillLineInfo(t, l) local line = SKILLS[t][2][l]; return line[1], line[2], true, 100 + l end
 function GetNumSkillAbilities(t, l) return #SKILLS[t][2][l][3] end
@@ -382,14 +411,32 @@ function GetWorldName() return "EU Megaserver" end
 function GetAttributeSpentPoints(attribute) return ({ 0, 64, 0 })[attribute] end
 function GetAttributeUnspentPoints() return 0 end
 function GetPlayerStat(stat) return stat * 1000 + 123 end
-local BUFFS = { { "Boon: The Thief", 0, 0, 3001 }, { "Ghastly Eye Bowl", 100, 7300, 3002 }, { "Major Resolve", 100, 110, 3003 } }
+local BUFFS = { { "Boon: The Thief", 0, 0, 3001, "/esoui/art/icons/ability_mundusstones_thief.dds" }, { "Ghastly Eye Bowl", 100, 7300, 3002 }, { "Major Resolve", 100, 110, 3003 } }
 function GetNumBuffs() return #BUFFS end
 function GetUnitBuffInfo(unit, i)
     local b = BUFFS[i]
-    return b[1], b[2], b[3], i, 1, "/icon.dds", 1, 1, 1, 0, b[4], false, true
+    return b[1], b[2], b[3], i, 1, b[5] or "/icon.dds", 1, 1, 1, 0, b[4], false, true
 end
 function GetFrameTimeSeconds() return 110 end
 function GetTimeStamp() return 1766400000 end
+
+-- Test knobs: the client language and the gamepad preference.
+__language, __gamepad = "en", false
+function GetCVar(name) assert(name == "language.2", "unexpected cvar " .. tostring(name)); return __language end
+function IsInGamepadPreferredMode() return __gamepad end
+
+-- Optional LibAddonMenu-2.0 stand-in; tests call __installLam() before loading the addon.
+function __installLam()
+    __log.lam = { panels = {}, options = {}, opened = {} }
+    LibAddonMenu2 = {}
+    function LibAddonMenu2:RegisterAddonPanel(id, data)
+        local panel = { id = id, data = data }
+        __log.lam.panels[id] = panel
+        return panel
+    end
+    function LibAddonMenu2:RegisterOptionControls(id, options) __log.lam.options[id] = options end
+    function LibAddonMenu2:OpenToPanel(panel) __log.lam.opened[#__log.lam.opened + 1] = panel.id end
+end
 
 -- ---------------------------------------------------------------------------
 -- Test helpers

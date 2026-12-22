@@ -8,7 +8,10 @@ export const DEFAULT_MODEL = "openrouter/auto";
 export const COMPANION_VERSION = "0.1.0";
 
 export interface AppConfig {
+  /** First ESO folder; kept for commands that act on one server. */
   esoDir: string | null;
+  /** Every ESO folder to serve: just the explicit one, or all detected servers (live, liveeu, pts). */
+  esoDirs: string[];
   model: string;
   port: number;
 }
@@ -50,8 +53,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     fileConfig = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<AppConfig>;
   }
   const envPort = process.env.AIBA_PORT ? Number(process.env.AIBA_PORT) : undefined;
+  const explicitDir = overrides.esoDir ?? process.env.AIBA_ESO_DIR ?? fileConfig.esoDir;
+  const esoDirs = explicitDir ? [explicitDir] : findEsoDirs();
   return {
-    esoDir: overrides.esoDir ?? process.env.AIBA_ESO_DIR ?? fileConfig.esoDir ?? findEsoDirs()[0] ?? null,
+    esoDir: esoDirs[0] ?? null,
+    esoDirs,
     model: overrides.model ?? process.env.AIBA_MODEL ?? fileConfig.model ?? DEFAULT_MODEL,
     port: overrides.port ?? envPort ?? fileConfig.port ?? DEFAULT_PORT,
   };

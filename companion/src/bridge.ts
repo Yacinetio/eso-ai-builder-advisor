@@ -3,15 +3,33 @@ import path from "node:path";
 import { COMPANION_VERSION, type EsoPaths } from "./config.js";
 import { parseLuaAssignments, toLuaAssignment, type LuaValue } from "./luaTable.js";
 import type { Analysis } from "./ai/schema.js";
+import type { TokenUsage } from "./ai/client.js";
 
 export const SV_GLOBAL = "AIBuildAdvisor_SV";
 export const RESPONSE_GLOBAL = "AIBuildAdvisor_Response";
 export const STATUS_GLOBAL = "AIBuildAdvisor_Status";
 
+export type FollowUpKind = "why" | "alternative";
+
+export interface FollowUpRequest {
+  kind: FollowUpKind;
+  /** 1-based index of the suggestion in the previous response. */
+  index: number;
+}
+
+export interface FollowUpAnswer extends FollowUpRequest {
+  text: string;
+  generatedAt: number;
+}
+
 export interface BuildRequest {
   id: string;
   createdAt: number;
   preferences?: { goal?: string; content?: string; changeLevel?: string };
+  language?: string;
+  /** Model chosen in the addon settings; overrides the companion default. */
+  model?: string;
+  followUp?: FollowUpRequest;
   character?: Record<string, LuaValue>;
   [key: string]: unknown;
 }
@@ -24,7 +42,12 @@ export interface AddonResponse extends Partial<Analysis> {
   generatedAt: number;
   provider?: string;
   model?: string;
+  usage?: TokenUsage;
   error?: string;
+  /** Id of the request that produced the suggestions; follow-up responses keep it so "applied" marks survive. */
+  baseRequestId?: string;
+  followUps?: FollowUpAnswer[];
+  followUpError?: string;
 }
 
 export interface AddonStatus {

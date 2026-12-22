@@ -46,6 +46,55 @@ T.FONTS = {
     big      = "$(BOLD_FONT)|30|soft-shadow-thick",
 }
 
+-- Accessibility: the base look is remembered so the options can be switched back.
+-- Colors are updated in place because widget styles keep references to these tables.
+T.BASE_FONTS = {}
+for name, font in pairs(T.FONTS) do T.BASE_FONTS[name] = font end
+T.BASE_COLORS, T.BASE_HEX = {}, {}
+for name, color in pairs(T.COLORS) do T.BASE_COLORS[name] = { color[1], color[2], color[3], color[4] } end
+for name, hex in pairs(T.HEX) do T.BASE_HEX[name] = hex end
+
+T.HIGH_CONTRAST_COLORS = {
+    window     = { 0.00, 0.00, 0.00, 1.00 },
+    header     = { 0.00, 0.00, 0.00, 1.00 },
+    sidebar    = { 0.00, 0.00, 0.00, 1.00 },
+    card       = { 0.05, 0.05, 0.05, 1.00 },
+    cardHover  = { 0.18, 0.18, 0.18, 1.00 },
+    cardActive = { 0.25, 0.20, 0.00, 1.00 },
+    border     = { 1.00, 1.00, 1.00, 1.00 },
+    gold       = { 1.00, 0.88, 0.30, 1.00 },
+    goldDark   = { 0.90, 0.78, 0.30, 1.00 },
+    text       = { 1.00, 1.00, 1.00, 1.00 },
+    muted      = { 0.85, 0.85, 0.85, 1.00 },
+    ok         = { 0.30, 1.00, 0.40, 1.00 },
+    warn       = { 1.00, 0.80, 0.20, 1.00 },
+    bad        = { 1.00, 0.45, 0.40, 1.00 },
+    info       = { 0.50, 0.80, 1.00, 1.00 },
+    track      = { 0.30, 0.30, 0.30, 1.00 },
+}
+T.HIGH_CONTRAST_HEX = {
+    gold = "FFE04D", text = "FFFFFF", muted = "D9D9D9",
+    ok = "4DFF66", warn = "FFCC33", bad = "FF7366", info = "80CCFF",
+}
+
+-- fontPercent scales every font (100 = normal). Controls created afterwards use the new sizes,
+-- so this must run before the UI is built (changing it in the settings needs a UI reload).
+function T.ApplyAppearance(fontPercent, highContrast)
+    local scale = (fontPercent or 100) / 100
+    for name, base in pairs(T.BASE_FONTS) do
+        T.FONTS[name] = (base:gsub("|(%d+)|", function(size)
+            return "|" .. math.floor(tonumber(size) * scale + 0.5) .. "|"
+        end, 1))
+    end
+    local colors = highContrast and T.HIGH_CONTRAST_COLORS or T.BASE_COLORS
+    for name, base in pairs(T.BASE_COLORS) do
+        local color = colors[name] or base
+        for i = 1, 4 do T.COLORS[name][i] = color[i] end
+    end
+    local hex = highContrast and T.HIGH_CONTRAST_HEX or T.BASE_HEX
+    for name, base in pairs(T.BASE_HEX) do T.HEX[name] = hex[name] or base end
+end
+
 T.ICONS = {
     logo      = "/esoui/art/mainmenu/menubar_champion_up.dds",
     advisor   = "/esoui/art/mainmenu/menubar_journal_up.dds",

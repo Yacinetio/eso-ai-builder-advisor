@@ -6,7 +6,9 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { parseLuaAssignments, serializeLua, toLuaAssignment, escapeLuaString, LuaParseError } from "../src/luaTable.js";
 import { parseAnalysis, AnalysisFormatError, MAX_SUGGESTIONS } from "../src/ai/schema.js";
-import { buildMessages } from "../src/ai/prompt.js";
+import { buildMessages, languageInstruction } from "../src/ai/prompt.js";
+import { runChecks, formatChecks } from "../src/checks.js";
+import { OpenAICompatibleProvider } from "../src/ai/client.js";
 import { createPkcePair, challengeFor, buildAuthUrl, exchangeCode } from "../src/auth/openrouterPkce.js";
 import { loadCredentials } from "../src/auth/credentials.js";
 import { startCompanionServer } from "../src/server.js";
@@ -178,4 +180,61 @@ test("extractLatestRequest finds the newest request across characters/accounts",
   assert.equal(extractLatestRequest(sv)?.id, "new");
   assert.equal(extractLatestRequest({}), null);
   assert.equal(extractLatestRequest({ AIBuildAdvisor_SV: { Default: {} } }), null);
+});
+
+test("prompt asks for the player's language only when it is not English", () => {
+  const base = { id: "r", createdAt: 1, preferences: { goal: "dps" } };
+  const german = buildMessages({ ...base, language: "de" })[1]!.content;
+  assert.match(german, /Language: write every player-facing text .* in German/);
+  assert.equal(languageInstruction("en"), "");
+  assert.equal(languageInstruction(undefined), "");
+  assert.doesNotMatch(buildMessages({ ...base, language: "en" })[1]!.content, /Language:/);
+});
+
+
+test("local checks find deterministic problems and feed the prompt", () => {
+  const vm = new EsoVm();
+  vm.loadAddon();
+  vm.start();
+  const request = vm.json<any>("AIBuildAdvisor.Collector.Collect({ goal = 'dps', content = 'any', changeLevel = 'minor' })");
+  const ids = runChecks(request).map((f) => f.id);
+  assert.ok(ids.includes("set-partial"), "Kinras's Wrath is 3/5");
+  assert.ok(ids.includes("front-bar-empty"));
+  assert.ok(ids.includes("champion-empty"));
+  assert.ok(!ids.includes("no-mundus") && !ids.includes("no-food"), "mundus and food are present");
+  assert.match(buildMessages(request)[1]!.content, /Local pre-checks[\s\S]*Kinras's Wrath/);
+
+  const bare = runChecks({
+    id: "r", createdAt: 1, preferences: { goal: "dps" },
+    character: { championPoints: 100 },
+    gear: [{ slot: "head", trait: "None" }, { slot: "mainHand", trait: "Sharpened", enchant: "Glyph" }, { slot: "poison" }],
+    sets: [{ name: "Lone", equipped: 1, max: 5 }, { name: "Mythic", equipped: 1, max: 1 }],
+    skillBars: { front: [{}, {}, {}, {}, {}, {}], back: [] },
+    attributes: { magicka: 64, stamina: 0, unspent: 3 },
+    stats: { spellDamage: 1000, weaponDamage: 2000 },
+  });
+  const byId = Object.fromEntries(bare.map((f) => [f.id, f.text]));
+  assert.match(byId["set-lone-piece"]!, /Lone/);
+  assert.equal(byId["set-partial"], undefined);
+  assert.match(byId["missing-trait"]!, /head/);
+  assert.doesNotMatch(byId["missing-trait"]!, /main hand/);
+  assert.match(byId["missing-enchant"]!, /head/);
+  assert.doesNotMatch(byId["missing-enchant"]!, /poison|main hand/);
+  assert.match(byId["attributes-unspent"]!, /3/);
+  assert.ok(byId["resource-mismatch"]);
+  assert.equal(byId["champion-empty"], undefined, "low champion points do not fill every slot");
+  assert.equal(byId["front-bar-empty"], undefined);
+  assert.ok(byId["no-backup-weapon"]);
+  assert.equal(formatChecks([]), "");
+});
+
+test("token usage and cost are read from the provider and written to the response", async () => {
+  const fakeFetch = (async () =>
+    new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ summary: "ok", suggestions: [], warnings: [] }) } }],
+      usage: { prompt_tokens: 1200, completion_tokens: 300, cost: 0.0123 },
+    }))) as unknown as typeof fetch;
+  const provider = new OpenAICompatibleProvider({ name: "OpenRouter", baseUrl: "http://x", model: "m", fetchImpl: fakeFetch });
+  const completion = await provider.complete([{ role: "user", content: "hi" }]);
+  assert.deepEqual(typeof completion === "string" ? null : completion.usage, { promptTokens: 1200, completionTokens: 300, costUsd: 0.0123 });
 });

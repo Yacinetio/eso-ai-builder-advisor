@@ -3,6 +3,7 @@
 ## Version: 0.1.0
 ## AddOnVersion: 1
 ## APIVersion: 101047 101048
+## OptionalDependsOn: LibAddonMenu-2.0
 ## Description: Review your build (gear, sets, skills, passives, champion points) and get AI recommendations for your goal, directly in game. Requires the companion app.
 ## SavedVariables: AIBuildAdvisor_SV
 
@@ -10,8 +11,13 @@
 Data/Status.lua
 Data/Response.lua
 
+# English is the fallback; the client also loads lang/<its language>.lua.
+lang/en.lua
+lang/$(language).lua
+
 AIBuildAdvisor.lua
 Collector.lua
 Theme.lua
+Settings.lua
 Pages.lua
 UI.lua

@@ -10,6 +10,7 @@ Pages.filter = "all"
 Pages.hideDone = false
 
 local function UI() return ADDON.UI end
+local L = ADDON.L
 
 local function Number(value)
     if type(value) ~= "number" then return value == nil and "-" or tostring(value) end
@@ -244,7 +245,37 @@ local function QualityColor(qualityId)
 end
 
 local function RefreshAction()
-    return { label = "Refresh", style = "ghost", onClick = function() UI().Refresh(); UI().Toast("Build data refreshed.", "ok") end }
+    return { label = L("Refresh"), style = "ghost", onClick = function() UI().Refresh(); UI().Toast(L("Build data refreshed."), "ok") end }
+end
+
+-- Copies a list of options with their label/desc translated.
+local function Localized(list)
+    local out = {}
+    for i, entry in ipairs(list) do
+        local copy = {}
+        for k, v in pairs(entry) do copy[k] = v end
+        copy.label = L(entry.label)
+        if entry.desc then copy.desc = L(entry.desc) end
+        out[i] = copy
+    end
+    return out
+end
+
+-- Help text for a companion that is missing or stopped. Returns title, body.
+local function CompanionHelp(health)
+    local lastSeen = ADDON.GetLastSeenText()
+    local steps = L("1. Start the companion on your PC: |cDDBB6Baiba watch|r\n2. Make sure the addon is installed (|cDDBB6Baiba install-addon|r) and you are signed in (|cDDBB6Baiba connect|r).\n3. Press Retry. This reloads the UI so the addon can read the companion's files.")
+    if health == "stopped" then
+        return L("The companion is not running"),
+            L("The companion reported that it was stopped.") .. (lastSeen and ("\n" .. lastSeen) or "") .. "\n\n" .. steps
+    end
+    return L("Companion app not detected"),
+        L("The addon has not found any status from the companion yet.") .. "\n\n" .. steps
+end
+
+local function RetryButton()
+    return { label = L("Retry"), style = "primary", onClick = function() ReloadUI("ingame") end,
+        tooltip = L("Reloads the UI to load the latest companion files.") }
 end
 
 -- ---------------------------------------------------------------------------
@@ -254,62 +285,69 @@ local function RenderAdvisor(canvas)
     local prefs = ADDON.sv.preferences
     local status = ADDON.GetStatus()
     local connected = ADDON.IsConnected()
+    local health = ADDON.GetCompanionHealth()
 
-    StepHeader(canvas, "s1", 1, "Connect your AI", connected and T.Hex("ok", "Ready") or T.Hex("warn", "Action needed"))
-    if not status then
+    StepHeader(canvas, "s1", 1, L("Connect your AI"), connected and health == "ok" and T.Hex("ok", L("Ready")) or T.Hex("warn", L("Action needed")))
+    if health ~= "ok" and not connected then
+        local title, body = CompanionHelp(health)
         InfoCard(canvas, "conn", {
-            icon = T.ICONS.advice, iconColor = T.COLORS.bad, title = "Companion app not detected",
-            body = "Start the AI Build Advisor companion on your PC, then type /reloadui. The companion signs you in to your AI provider and analyzes your build.",
-            button = { label = "Reload UI", style = "secondary", onClick = function() ReloadUI("ingame") end },
+            icon = T.ICONS.advice, iconColor = T.COLORS.bad, title = title, body = body,
+            button = RetryButton(),
         })
     elseif connected then
+        local body = L("Model: %s", tostring(status.model or "default"))
+        local button
+        if health == "stopped" then
+            local _, help = CompanionHelp(health)
+            body = body .. "\n" .. T.Hex("warn", help)
+            button = RetryButton()
+        end
         InfoCard(canvas, "conn", {
-            icon = T.ICONS.advice, iconColor = T.COLORS.ok, title = "Connected to " .. tostring(status.provider or "AI"),
-            body = "Model: " .. tostring(status.model or "default") .. (status.companionRunning and "" or
-                "\n" .. T.Hex("warn", "The companion was stopped at your last reload. Start it before analyzing.")),
+            icon = T.ICONS.advice, iconColor = health == "ok" and T.COLORS.ok or T.COLORS.warn,
+            title = L("Connected to %s", tostring(status.provider or "AI")), body = body, button = button,
         })
     else
         InfoCard(canvas, "conn", {
-            icon = T.ICONS.advice, iconColor = T.COLORS.warn, title = "Sign in to your AI provider",
-            body = "A browser page opens so you can sign in. Your key stays on your PC; requests are billed to your own provider account. Type /reloadui after signing in.",
-            button = { label = "Connect AI", style = "primary", onClick = ADDON.ConnectAI },
+            icon = T.ICONS.advice, iconColor = T.COLORS.warn, title = L("Sign in to your AI provider"),
+            body = L("A browser page opens so you can sign in. Your key stays on your PC; requests are billed to your own provider account. Type /reloadui after signing in."),
+            button = { label = L("Connect AI"), style = "primary", onClick = ADDON.ConnectAI },
         })
     end
 
-    StepHeader(canvas, "s2", 2, "Choose your goal", "What should your build excel at?")
-    CardChoiceRow(canvas, "goal", ADDON.GOALS, 138,
+    StepHeader(canvas, "s2", 2, L("Choose your goal"), L("What should your build excel at?"))
+    CardChoiceRow(canvas, "goal", Localized(ADDON.GOALS), 138,
         function(item) return prefs.goal == item.id end,
         function(item) prefs.goal = item.id; UI().Refresh() end)
 
-    StepHeader(canvas, "s3", 3, "Where will you play?", "Content changes the best choices")
-    ChipRow(canvas, "content", ADDON.CONTENT,
+    StepHeader(canvas, "s3", 3, L("Where will you play?"), L("Content changes the best choices"))
+    ChipRow(canvas, "content", Localized(ADDON.CONTENT),
         function(item) return prefs.content == item.id end,
         function(item) prefs.content = item.id; UI().Refresh() end)
 
-    StepHeader(canvas, "s4", 4, "How much can change?", "The AI will respect this strictly")
-    CardChoiceRow(canvas, "change", ADDON.CHANGE_LEVELS, 112,
+    StepHeader(canvas, "s4", 4, L("How much can change?"), L("The AI will respect this strictly"))
+    CardChoiceRow(canvas, "change", Localized(ADDON.CHANGE_LEVELS), 112,
         function(item) return prefs.changeLevel == item.id end,
         function(item) prefs.changeLevel = item.id; UI().Refresh() end,
         DecorateLevel)
 
-    StepHeader(canvas, "s5", 5, "Analyze", nil)
+    StepHeader(canvas, "s5", 5, L("Analyze"), nil)
     local goal = ADDON.FindById(ADDON.GOALS, prefs.goal)
     local content = ADDON.FindById(ADDON.CONTENT, prefs.content)
     local change = ADDON.FindById(ADDON.CHANGE_LEVELS, prefs.changeLevel)
     InfoCard(canvas, "go", {
-        icon = T.ICONS[goal.icon], title = string.format("%s build for %s", goal.label, content.label),
-        body = "Change level: " .. T.Hex("gold", change.label) .. "\nYour gear, sets, skills, passives, champion points, attributes and stats will be sent to the AI.",
+        icon = T.ICONS[goal.icon], title = L("%s build for %s", L(goal.label), L(content.label)),
+        body = L("Change level: %s", T.Hex("gold", L(change.label))) .. "\n" .. L("Your gear, sets, skills, passives, champion points, attributes and stats will be sent to the AI."),
         center = T.COLORS.cardActive, edge = T.COLORS.gold,
         button = {
-            label = "Analyze my build", style = "primary",
+            label = L("Analyze my build"), style = "primary",
             onClick = function()
-                local warning = connected and "" or "\n\n" .. T.Hex("warn", "You are not connected yet - the analysis will fail until you connect.")
-                UI().Confirm("Send your build?",
-                    "Your UI will reload for a few seconds so the companion app can read your build. Results appear in the AI Advice tab." .. warning,
-                    "Send build", ADDON.SubmitAnalysis)
+                local warning = connected and "" or "\n\n" .. T.Hex("warn", L("You are not connected yet - the analysis will fail until you connect."))
+                UI().Confirm(L("Send your build?"),
+                    L("Your UI will reload for a few seconds so the companion app can read your build. Results appear in the AI Advice tab.") .. warning,
+                    L("Send build"), ADDON.SubmitAnalysis)
             end,
         },
-        button2 = { label = "Review my build", style = "secondary", onClick = function() UI().ShowPage("character") end },
+        button2 = { label = L("Review my build"), style = "secondary", onClick = function() UI().ShowPage("character") end },
     })
 end
 
@@ -326,55 +364,56 @@ local function RenderCharacter(canvas)
     InfoCard(canvas, "hero", {
         icon = character.classIcon or T.ICONS.character, iconColor = T.COLORS.text,
         title = tostring(character.name),
-        body = string.format("%s %s  -  Level %s  -  %s CP\n%s", tostring(character.race), tostring(character.class),
-            tostring(character.level), Number(character.championPoints), tostring(character.server or "")),
+        body = string.format("%s %s  -  %s  -  %s CP\n%s", tostring(character.race), tostring(character.class),
+            L("Level %s", tostring(character.level)), Number(character.championPoints), tostring(character.server or "")),
         center = T.COLORS.cardActive, edge = T.COLORS.gold,
     })
 
-    canvas:Section("attr", "Attributes", attributes.unspent and attributes.unspent > 0 and
-        T.Hex("warn", attributes.unspent .. " unspent point(s)!") or nil)
+    canvas:Section("attr", L("Attributes"), attributes.unspent and attributes.unspent > 0 and
+        T.Hex("warn", L("%d unspent point(s)!", attributes.unspent)) or nil)
     local bars = {
-        { "Health", attributes.health, T.COLORS.health, stats.maxHealth },
-        { "Magicka", attributes.magicka, T.COLORS.magicka, stats.maxMagicka },
-        { "Stamina", attributes.stamina, T.COLORS.stamina, stats.maxStamina },
+        { L("Health"), attributes.health, T.COLORS.health, stats.maxHealth },
+        { L("Magicka"), attributes.magicka, T.COLORS.magicka, stats.maxMagicka },
+        { L("Stamina"), attributes.stamina, T.COLORS.stamina, stats.maxStamina },
     }
     for i, entry in ipairs(bars) do
         local _, label = canvas:Text("attrL" .. i, entry[1], T.FONTS.h3, T.COLORS.text, 0, 120)
         canvas.y = canvas.y - label:GetTextHeight()
         local bar = canvas:Get("attrB" .. i, function(p) return T.ProgressBar(p, W - 260, 20) end)
         canvas:Place(bar, 120, canvas.y + 1)
-        T.SetProgress(bar, (entry[2] or 0) / 64, entry[3], tostring(entry[2] or 0) .. " / 64 points")
-        local _, max = canvas:Text("attrM" .. i, Number(entry[4]) .. " max", T.FONTS.small, T.COLORS.muted, W - 125, 125)
+        T.SetProgress(bar, (entry[2] or 0) / 64, entry[3], L("%s / 64 points", tostring(entry[2] or 0)))
+        local _, max = canvas:Text("attrM" .. i, L("%s max", Number(entry[4])), T.FONTS.small, T.COLORS.muted, W - 125, 125)
         max:SetHorizontalAlignment(TEXT_ALIGN_RIGHT)
         canvas.y = canvas.y + 12
     end
 
-    canvas:Section("stats", "Combat stats", "Hover for details")
+    canvas:Section("stats", L("Combat stats"), L("Hover for details"))
     local colW = (W - 24) / 3
-    local h1 = StatCard(canvas, "offense", "Offense", {
-        { "Weapon damage", Number(stats.weaponDamage) },
-        { "Spell damage", Number(stats.spellDamage) },
-        { "Weapon crit", Number(stats.weaponCritical), "Critical rating (not %)" },
-        { "Spell crit", Number(stats.spellCritical), "Critical rating (not %)" },
-        { "Phys. penetration", Number(stats.physPenetration) },
-        { "Spell penetration", Number(stats.spellPenetration) },
+    local critTip = L("Critical rating (not %)")
+    local h1 = StatCard(canvas, "offense", L("Offense"), {
+        { L("Weapon damage"), Number(stats.weaponDamage) },
+        { L("Spell damage"), Number(stats.spellDamage) },
+        { L("Weapon crit"), Number(stats.weaponCritical), critTip },
+        { L("Spell crit"), Number(stats.spellCritical), critTip },
+        { L("Phys. penetration"), Number(stats.physPenetration) },
+        { L("Spell penetration"), Number(stats.spellPenetration) },
     }, 0, colW, T.COLORS.bad)
-    local h2 = StatCard(canvas, "resources", "Resources", {
-        { "Max health", Number(stats.maxHealth) },
-        { "Max magicka", Number(stats.maxMagicka) },
-        { "Max stamina", Number(stats.maxStamina) },
-        { "Health recovery", Number(stats.healthRecovery) },
-        { "Magicka recovery", Number(stats.magickaRecovery) },
-        { "Stamina recovery", Number(stats.staminaRecovery) },
+    local h2 = StatCard(canvas, "resources", L("Resources"), {
+        { L("Max health"), Number(stats.maxHealth) },
+        { L("Max magicka"), Number(stats.maxMagicka) },
+        { L("Max stamina"), Number(stats.maxStamina) },
+        { L("Health recovery"), Number(stats.healthRecovery) },
+        { L("Magicka recovery"), Number(stats.magickaRecovery) },
+        { L("Stamina recovery"), Number(stats.staminaRecovery) },
     }, colW + 12, colW, T.COLORS.info)
-    local h3 = StatCard(canvas, "defense", "Defense", {
-        { "Physical resist", Number(stats.physResistance) },
-        { "Spell resist", Number(stats.spellResistance) },
-        { "Crit resistance", Number(stats.critResistance) },
+    local h3 = StatCard(canvas, "defense", L("Defense"), {
+        { L("Physical resist"), Number(stats.physResistance) },
+        { L("Spell resist"), Number(stats.spellResistance) },
+        { L("Crit resistance"), Number(stats.critResistance) },
     }, (colW + 12) * 2, colW, T.COLORS.ok)
     canvas.y = canvas.y + math.max(h1, h2, h3) + 12
 
-    canvas:Section("buffs", "Long-lasting buffs", "Mundus, food, passives")
+    canvas:Section("buffs", L("Long-lasting buffs"), L("Mundus, food, passives"))
     local buffs = {}
     for _, buff in ipairs(C.CollectBuffs()) do
         if buff.permanent or (buff.remainingSeconds or 0) > 600 then
@@ -383,7 +422,7 @@ local function RenderCharacter(canvas)
         if #buffs >= 24 then break end
     end
     if #buffs == 0 then
-        canvas:Text("noBuffs", "No long-lasting buffs. Consider food/drink and a mundus stone!", T.FONTS.body, T.COLORS.warn)
+        canvas:Text("noBuffs", L("No long-lasting buffs. Consider food/drink and a mundus stone!"), T.FONTS.body, T.COLORS.warn)
     else
         ChipRow(canvas, "buff", buffs, function() return false end, function() end)
     end
@@ -396,9 +435,9 @@ local function RenderGear(canvas)
     local gear, sets = ADDON.Collector.CollectGear(true)
     local W = canvas.width
 
-    canvas:Section("sets", "Sets", #sets .. " equipped")
+    canvas:Section("sets", L("Sets"), L("%d equipped", #sets))
     if #sets == 0 then
-        canvas:Text("noSets", "No set items equipped.", T.FONTS.body, T.COLORS.muted)
+        canvas:Text("noSets", L("No set items equipped."), T.FONTS.body, T.COLORS.muted)
         canvas:Space(12)
     end
     for i, set in ipairs(sets) do
@@ -419,11 +458,11 @@ local function RenderGear(canvas)
         row.aibaName:SetText(set.name)
         T.SetProgress(row.aibaBar, equipped / math.max(1, max), complete and T.COLORS.ok or T.COLORS.warn,
             string.format("%d / %d", equipped, max))
-        T.SetPill(row.aibaPill, complete and "Complete" or "Partial", complete and T.COLORS.ok or T.COLORS.warn)
+        T.SetPill(row.aibaPill, complete and L("Complete") or L("Partial"), complete and T.COLORS.ok or T.COLORS.warn)
         canvas.y = canvas.y + 50
     end
 
-    canvas:Section("gear", "Equipped items", "Hover an item for its tooltip")
+    canvas:Section("gear", L("Equipped items"), L("Hover an item for its tooltip"))
     local colW = (W - 12) / 2
     local cardH = 78
     for i, item in ipairs(gear) do
@@ -464,17 +503,17 @@ local function RenderGear(canvas)
         card.aibaLink = item.link
         card.aibaFrame:SetEdgeColor(T.Unpack(quality))
         card.aibaIcon:SetTexture(item.icon or T.ICONS.empty)
-        card.aibaSlot:SetText(zo_strupper(ADDON.Collector.SLOT_LABELS[item.slot] or item.slot))
+        card.aibaSlot:SetText(zo_strupper(L(ADDON.Collector.SLOT_LABELS[item.slot] or item.slot)))
         card.aibaName:SetText(item.name or "?")
         card.aibaName:SetColor(T.Unpack(quality))
         card.aibaName:SetWidth(colW - 92)
-        local details = { item.trait or "No trait" }
+        local details = { item.trait or L("No trait") }
         if item.set then details[#details + 1] = item.set end
         card.aibaDetail:SetText(table.concat(details, "  -  "))
         card.aibaDetail:SetWidth(colW - 92)
     end
     canvas.y = canvas.y + math.ceil(#gear / 2) * (cardH + 10)
-    if #gear == 0 then canvas:Text("noGear", "Nothing equipped.", T.FONTS.body, T.COLORS.muted) end
+    if #gear == 0 then canvas:Text("noGear", L("Nothing equipped."), T.FONTS.body, T.COLORS.muted) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -518,7 +557,7 @@ local function RenderBar(canvas, key, title, bar)
         slot.aibaAbilityId = entry and entry.id or nil
         slot.aibaIcon:SetHidden(entry == nil)
         if entry then slot.aibaIcon:SetTexture(entry.icon or T.ICONS.empty) end
-        slot.aibaName:SetText(entry and entry.name or "Empty")
+        slot.aibaName:SetText(entry and entry.name or L("Empty"))
         slot.aibaName:SetColor(T.Unpack(entry and (isUltimate and T.COLORS.gold or T.COLORS.text) or T.COLORS.muted))
     end
     canvas.y = canvas.y + 106
@@ -527,11 +566,11 @@ end
 local function RenderSkills(canvas)
     local C = ADDON.Collector
     local bars = C.CollectSkillBars(true)
-    canvas:Section("bars", "Action bars", "Hover a skill for details")
-    RenderBar(canvas, "front", "FRONT BAR", bars.front)
-    RenderBar(canvas, "back", "BACK BAR", bars.back)
+    canvas:Section("bars", L("Action bars"), L("Hover a skill for details"))
+    RenderBar(canvas, "front", L("FRONT BAR"), bars.front)
+    RenderBar(canvas, "back", L("BACK BAR"), bars.back)
 
-    canvas:Section("lines", "Skill lines & passives", "Only lines with purchased skills")
+    canvas:Section("lines", L("Skill lines & passives"), L("Only lines with purchased skills"))
     local lines = C.CollectSkillLines()
     local lastType
     for i, line in ipairs(lines) do
@@ -556,9 +595,9 @@ local function RenderSkills(canvas)
             names[#names + 1] = passive.name .. (passive.rank and passive.rank > 1 and (" " .. passive.rank) or "")
         end
         card.aibaName:SetText(line.name)
-        T.SetPill(card.aibaRank, "Rank " .. tostring(line.rank), T.COLORS.gold)
+        T.SetPill(card.aibaRank, L("Rank %s", tostring(line.rank)), T.COLORS.gold)
         card.aibaPassives:SetWidth(canvas.width - 32)
-        card.aibaPassives:SetText(#names > 0 and table.concat(names, "  -  ") or "No passives purchased")
+        card.aibaPassives:SetText(#names > 0 and table.concat(names, "  -  ") or L("No passives purchased"))
         local height = 10 + card.aibaName:GetTextHeight() + 4 + card.aibaPassives:GetTextHeight() + 12
         card:SetDimensions(canvas.width, height)
         canvas:Place(card, 0, canvas.y)
@@ -578,21 +617,21 @@ local DISCIPLINES = {
 local function RenderChampion(canvas)
     local champion = ADDON.Collector.CollectChampion()
     InfoCard(canvas, "cpHero", {
-        icon = T.ICONS.champion, title = Number(champion.total) .. " Champion Points",
-        body = #champion.slotted .. " / 12 slottable stars equipped. Hover a star for its points.",
+        icon = T.ICONS.champion, title = L("%s Champion Points", Number(champion.total)),
+        body = L("%d / 12 slottable stars equipped. Hover a star for its points.", #champion.slotted),
     })
-    canvas:Section("slotted", "Slotted stars")
+    canvas:Section("slotted", L("Slotted stars"))
     local colW = (canvas.width - 24) / 3
     local maxHeight = 0
     for d, discipline in ipairs(DISCIPLINES) do
         local rows = {}
         for _, star in ipairs(champion.slotted) do
             if star.discipline == discipline.id then
-                rows[#rows + 1] = { star.name or "?", star.points and tostring(star.points) or "", "Points invested: " .. tostring(star.points or "?") }
+                rows[#rows + 1] = { star.name or "?", star.points and tostring(star.points) or "", L("Points invested: %s", tostring(star.points or "?")) }
             end
         end
-        for _ = #rows + 1, 4 do rows[#rows + 1] = { T.Hex("muted", "Empty slot"), "" } end
-        local height = StatCard(canvas, "disc" .. d, discipline.id, rows, (d - 1) * (colW + 12), colW, discipline.color)
+        for _ = #rows + 1, 4 do rows[#rows + 1] = { T.Hex("muted", L("Empty slot")), "" } end
+        local height = StatCard(canvas, "disc" .. d, L(discipline.id), rows, (d - 1) * (colW + 12), colW, discipline.color)
         maxHeight = math.max(maxHeight, height)
     end
     canvas.y = canvas.y + maxHeight + 12
@@ -601,7 +640,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Page: AI Advice
 -- ---------------------------------------------------------------------------
-local function SuggestionCard(canvas, key, suggestion, index, requestId)
+local function SuggestionCard(canvas, key, suggestion, index, requestId, response)
     local W = canvas.width
     local card = canvas:Get(key, function(p)
         local c = T.Panel(p)
@@ -620,7 +659,7 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId)
         c.aibaCheck:SetMouseEnabled(true)
         c.aibaCheck:SetAnchor(TOPRIGHT, c.aibaPill, BOTTOMRIGHT, 0, 10)
         c.aibaCheckLabel = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
-        c.aibaCheckLabel:SetText("APPLIED")
+        c.aibaCheckLabel:SetText(L("APPLIED"))
         c.aibaCheckLabel:SetAnchor(RIGHT, c.aibaCheck, LEFT, -4, 0)
         c.aibaCheck:SetHandler("OnMouseUp", function(self, mouseButton, upInside)
             if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT then
@@ -629,14 +668,17 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId)
                 UI().Refresh()
             end
         end)
-        T.Tooltip(c.aibaCheck, "Mark this suggestion as applied")
+        T.Tooltip(c.aibaCheck, L("Mark this suggestion as applied"))
         c.aibaCurrentTag = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
-        c.aibaCurrentTag:SetText("CURRENT")
+        c.aibaCurrentTag:SetText(L("CURRENT"))
         c.aibaCurrent = T.Label(c, T.FONTS.body, T.COLORS.muted)
         c.aibaRecTag = T.Label(c, T.FONTS.tiny, T.COLORS.ok)
-        c.aibaRecTag:SetText("CHANGE TO")
+        c.aibaRecTag:SetText(L("CHANGE TO"))
         c.aibaRec = T.Label(c, T.FONTS.h3, T.COLORS.text)
         c.aibaReason = T.Label(c, T.FONTS.small, T.COLORS.muted)
+        c.aibaWhy = T.Button(c, "", 110, 26, "secondary")
+        c.aibaAlt = T.Button(c, "", 140, 26, "secondary")
+        c.aibaAnswers = T.Label(c, T.FONTS.small, T.COLORS.text)
         return c
     end)
 
@@ -648,7 +690,7 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId)
     card.aibaStripe:SetColor(T.Unpack(priorityColor))
     card.aibaIcon:SetTexture(category.icon)
     card.aibaIcon:SetColor(T.Unpack(T.COLORS.gold))
-    T.SetPill(card.aibaPill, priority.label, priorityColor)
+    T.SetPill(card.aibaPill, L(priority.label), priorityColor)
     card.aibaCheck:SetTexture(done and T.ICONS.checked or T.ICONS.unchecked)
     card.aibaCheck.aibaRequestId = requestId
     card.aibaCheck.aibaIndex = index
@@ -660,7 +702,7 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId)
     local y = 14 + card.aibaTitle:GetTextHeight() + 2
     card.aibaMeta:ClearAnchors()
     card.aibaMeta:SetAnchor(TOPLEFT, card, TOPLEFT, textX, y)
-    card.aibaMeta:SetText(zo_strupper(category.label) .. "  -  SUGGESTION " .. index)
+    card.aibaMeta:SetText(zo_strupper(L(category.label)) .. "  -  " .. L("SUGGESTION %d", index))
     y = y + 24
 
     local function Row(tag, value, valueText, show)
@@ -682,7 +724,33 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId)
     card.aibaReason:SetAnchor(TOPLEFT, card, TOPLEFT, textX, y + 2)
     card.aibaReason:SetWidth(W - textX - 24)
     card.aibaReason:SetText(suggestion.reason or "")
-    y = y + 2 + card.aibaReason:GetTextHeight() + 16
+    y = y + 2 + card.aibaReason:GetTextHeight() + 10
+
+    local function FollowUpButton(button, kind, label, tooltip)
+        T.ConfigureButton(button, label, "secondary", function() ADDON.SubmitFollowUp(kind, index) end, true, tooltip)
+    end
+    FollowUpButton(card.aibaWhy, "why", L("Why?"), L("Ask the AI to explain this suggestion"))
+    FollowUpButton(card.aibaAlt, "alternative", L("Alternative?"), L("Ask the AI for other options"))
+    card.aibaWhy:ClearAnchors()
+    card.aibaWhy:SetAnchor(TOPLEFT, card, TOPLEFT, textX, y)
+    card.aibaAlt:ClearAnchors()
+    card.aibaAlt:SetAnchor(TOPLEFT, card, TOPLEFT, textX + 118, y)
+    y = y + 26 + 8
+
+    local answers = {}
+    for _, answer in ipairs(ADDON.GetFollowUps(response, index)) do
+        local title = answer.kind == "alternative" and L("Alternative") or L("Why")
+        answers[#answers + 1] = T.Hex("gold", title .. ": ") .. tostring(answer.text or "")
+    end
+    card.aibaAnswers:SetHidden(#answers == 0)
+    if #answers > 0 then
+        card.aibaAnswers:ClearAnchors()
+        card.aibaAnswers:SetAnchor(TOPLEFT, card, TOPLEFT, textX, y)
+        card.aibaAnswers:SetWidth(W - textX - 24)
+        card.aibaAnswers:SetText(table.concat(answers, "\n\n"))
+        y = y + card.aibaAnswers:GetTextHeight() + 8
+    end
+    y = y + 8
 
     local height = math.max(y, 96)
     card:SetDimensions(W, height)
@@ -693,7 +761,7 @@ end
 
 local function RenderAdviceResults(canvas, response)
     local suggestions = response.suggestions or {}
-    local requestId = response.requestId
+    local requestId = response.baseRequestId or response.requestId
     local doneCount = 0
     for i = 1, #suggestions do
         if ADDON.IsSuggestionDone(requestId, i) then doneCount = doneCount + 1 end
@@ -703,21 +771,28 @@ local function RenderAdviceResults(canvas, response)
     local prefs = request and request.preferences or {}
     local goal = ADDON.FindById(ADDON.GOALS, prefs.goal)
     InfoCard(canvas, "summary", {
-        icon = T.ICONS[goal.icon], title = response.archetype and tostring(response.archetype) or "Build analysis",
+        icon = T.ICONS[goal.icon], title = response.archetype and tostring(response.archetype) or L("Build analysis"),
         body = tostring(response.summary or ""),
         center = T.COLORS.cardActive, edge = T.COLORS.gold,
     })
     local progress = canvas:Get("progress", function(p) return T.ProgressBar(p, canvas.width, 20) end)
     canvas:Place(progress, 0, canvas.y - 4)
     T.SetProgress(progress, #suggestions > 0 and doneCount / #suggestions or 0, T.COLORS.ok,
-        string.format("%d of %d suggestions applied", doneCount, #suggestions))
+        L("%d of %d suggestions applied", doneCount, #suggestions))
     canvas.y = canvas.y + 26
+
+    if type(response.followUpError) == "string" and response.followUpError ~= "" then
+        InfoCard(canvas, "followUpError", {
+            icon = T.ICONS.empty, iconColor = T.COLORS.bad, title = L("Follow-up failed"),
+            titleColor = T.COLORS.bad, body = response.followUpError, edge = T.COLORS.bad,
+        })
+    end
 
     if type(response.warnings) == "table" and #response.warnings > 0 then
         local lines = {}
         for _, warning in ipairs(response.warnings) do lines[#lines + 1] = "-  " .. tostring(warning) end
         InfoCard(canvas, "warnings", {
-            icon = T.ICONS.empty, iconColor = T.COLORS.warn, title = "Things to double-check",
+            icon = T.ICONS.empty, iconColor = T.COLORS.warn, title = L("Things to double-check"),
             titleColor = T.COLORS.warn, body = table.concat(lines, "\n"), edge = T.COLORS.warn,
         })
     end
@@ -729,13 +804,13 @@ local function RenderAdviceResults(canvas, response)
         counts[cat] = (counts[cat] or 0) + 1
     end
     if Pages.filter ~= "all" and not counts[Pages.filter] then Pages.filter = "all" end
-    local chips = { { id = "all", label = "All  " .. #suggestions } }
+    local chips = { { id = "all", label = L("All") .. "  " .. #suggestions } }
     for _, cat in ipairs(T.CATEGORY_ORDER) do
-        if counts[cat] then chips[#chips + 1] = { id = cat, label = T.CATEGORIES[cat].label .. "  " .. counts[cat] } end
+        if counts[cat] then chips[#chips + 1] = { id = cat, label = L(T.CATEGORIES[cat].label) .. "  " .. counts[cat] } end
     end
-    chips[#chips + 1] = { id = "__hideDone", label = Pages.hideDone and "Show applied" or "Hide applied" }
+    chips[#chips + 1] = { id = "__hideDone", label = Pages.hideDone and L("Show applied") or L("Hide applied") }
 
-    canvas:Section("filters", "Recommendations", "Filter by category")
+    canvas:Section("filters", L("Recommendations"), L("Filter by category"))
     ChipRow(canvas, "chip", chips,
         function(item) return item.id == Pages.filter end,
         function(item)
@@ -754,16 +829,20 @@ local function RenderAdviceResults(canvas, response)
             and not (Pages.hideDone and ADDON.IsSuggestionDone(requestId, index))
         if visible then
             shown = shown + 1
-            SuggestionCard(canvas, "sug" .. index, suggestion, index, requestId)
+            SuggestionCard(canvas, "sug" .. index, suggestion, index, requestId, response)
         end
     end
     if shown == 0 then
-        canvas:Text("noneShown", "Nothing to show with the current filter.", T.FONTS.body, T.COLORS.muted)
+        canvas:Text("noneShown", L("Nothing to show with the current filter."), T.FONTS.body, T.COLORS.muted)
     end
     canvas:Space(8)
-    canvas:Text("model", T.Hex("muted", "Generated by " .. tostring(response.provider or "AI") .. " / " ..
-        tostring(response.model or "?") .. ". AI advice can be wrong - verify before spending gold or transmutes."),
+    canvas:Text("model", T.Hex("muted", L("Generated by %s / %s. AI advice can be wrong - verify before spending gold or transmutes.",
+        tostring(response.provider or "AI"), tostring(response.model or "?"))),
         T.FONTS.tiny, T.COLORS.muted)
+    local usageText = ADDON.FormatUsage(response.usage)
+    if usageText then
+        canvas:Text("usage", T.Hex("muted", usageText), T.FONTS.tiny, T.COLORS.muted)
+    end
 
     ADDON.MarkResponseSeen(response)
 end
@@ -771,20 +850,26 @@ end
 local function RenderAdvice(canvas)
     local state = ADDON.GetRequestState()
     if state == "none" then
-        EmptyState(canvas, "empty", T.ICONS.advice, "No analysis yet",
-            "Pick your goal and how much you accept to change in the Advisor tab, then press Analyze my build.",
-            { label = "Go to Advisor", onClick = function() UI().ShowPage("advisor") end })
+        EmptyState(canvas, "empty", T.ICONS.advice, L("No analysis yet"),
+            L("Pick your goal and how much you accept to change in the Advisor tab, then press Analyze my build."),
+            { label = L("Go to Advisor"), onClick = function() UI().ShowPage("advisor") end })
     elseif state == "waiting" or state == "analyzing" then
-        EmptyState(canvas, "wait", T.ICONS.advice, state == "analyzing" and "The AI is analyzing your build..." or "Waiting for the companion...",
-            "This usually takes 10-60 seconds. The companion app shows when it's done - then press Check for results (reloads the UI).",
-            { label = "Check for results", onClick = ADDON.ReloadForResults })
+        local health = ADDON.GetCompanionHealth()
+        if state == "waiting" and health ~= "ok" then
+            local title, body = CompanionHelp(health)
+            EmptyState(canvas, "wait", T.ICONS.advice, title, body, RetryButton())
+        else
+            EmptyState(canvas, "wait", T.ICONS.advice, state == "analyzing" and L("The AI is analyzing your build...") or L("Waiting for the companion..."),
+                L("This usually takes 10-60 seconds. The companion app shows when it's done - then press Check for results (reloads the UI)."),
+                { label = L("Check for results"), onClick = ADDON.ReloadForResults })
+        end
     elseif state == "error" then
         local response = ADDON.GetMatchingResponse()
         InfoCard(canvas, "error", {
-            icon = T.ICONS.advice, iconColor = T.COLORS.bad, title = "The analysis failed", titleColor = T.COLORS.bad,
-            body = tostring(response and response.error or "Unknown error"), edge = T.COLORS.bad,
-            button = { label = "Back to Advisor", onClick = function() UI().ShowPage("advisor") end },
-            button2 = { label = "Check again", style = "secondary", onClick = ADDON.ReloadForResults },
+            icon = T.ICONS.advice, iconColor = T.COLORS.bad, title = L("The analysis failed"), titleColor = T.COLORS.bad,
+            body = tostring(response and response.error or L("Unknown error")), edge = T.COLORS.bad,
+            button = { label = L("Back to Advisor"), onClick = function() UI().ShowPage("advisor") end },
+            button2 = { label = L("Check again"), style = "secondary", onClick = ADDON.ReloadForResults },
         })
     else
         RenderAdviceResults(canvas, ADDON.GetMatchingResponse())
@@ -792,7 +877,7 @@ local function RenderAdvice(canvas)
 end
 
 -- ---------------------------------------------------------------------------
--- Page definitions
+-- Page definitions (title and subtitle are translated when shown)
 -- ---------------------------------------------------------------------------
 Pages.DEFS = {
     advisor = {
@@ -819,19 +904,19 @@ Pages.DEFS = {
         title = "AI Advice", subtitle = "Personalized recommendations for your goal",
         icon = T.ICONS.advice, render = RenderAdvice,
         badge = function()
-            if ADDON.HasUnseenResults() then return { text = "New", color = T.COLORS.ok } end
+            if ADDON.HasUnseenResults() then return { text = L("New"), color = T.COLORS.ok } end
             local state = ADDON.GetRequestState()
-            if state == "waiting" or state == "analyzing" then return { text = "Wait", color = T.COLORS.warn } end
-            if state == "error" then return { text = "Error", color = T.COLORS.bad } end
+            if state == "waiting" or state == "analyzing" then return { text = L("Wait"), color = T.COLORS.warn } end
+            if state == "error" then return { text = L("Error"), color = T.COLORS.bad } end
             return nil
         end,
         action = function()
             local state = ADDON.GetRequestState()
             if state == "waiting" or state == "analyzing" or state == "error" then
-                return { label = "Check for results", style = "primary", onClick = ADDON.ReloadForResults,
-                    tooltip = "Reloads the UI to load the latest results from the companion." }
+                return { label = L("Check for results"), style = "primary", onClick = ADDON.ReloadForResults,
+                    tooltip = L("Reloads the UI to load the latest results from the companion.") }
             elseif state == "done" then
-                return { label = "New analysis", style = "secondary", onClick = function() UI().ShowPage("advisor") end }
+                return { label = L("New analysis"), style = "secondary", onClick = function() UI().ShowPage("advisor") end }
             end
             return nil
         end,

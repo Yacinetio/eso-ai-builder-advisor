@@ -30,68 +30,57 @@ Goal: get the full loop working end-to-end on PC.
 
 **Exit criteria:** a player can connect, analyze and read results in under 2 minutes.
 
-## Phase 1 — In-game validation and polish (v0.2) ⏳
+## Phase 1 — In-game validation and polish (v0.2) 🚧
 
 - ⏳ Test on live servers (NA, EU and PTS). Verify these API calls and art paths against the current client:
   - `GetSlotTexture`, crafted abilities, champion APIs, tooltips;
-  - `ZO_ScrollContainer` sizing.
-- ⏳ Settings panel through LibAddonMenu-2.0 (optional dependency). Options:
-  - launcher visibility and scale;
-  - window scale and opacity;
-  - default goal;
-  - auto-open results.
-- ⏳ Gamepad-mode fallback (keyboard UI only for now). Show a message in gamepad mode.
-- ⏳ Localization scaffolding (`lang/en.lua`, `de`, `fr`, `ru`, `zh`), and send the client language so the AI answers in it.
-- ⏳ Collect more data:
-  - mundus stone, food and potion detection;
-  - armor weight counts, subclassing lines;
-  - companion and mythic flags, poisons, outfit-independent weapon types.
-- ⏳ Error UX: show a detailed "companion not running" help card, a retry button and the last-seen timestamp.
-- ⏳ Accessibility: font-size option and a high-contrast theme.
+  - `ZO_ScrollContainer` sizing;
+  - the new heuristics and calls: mundus detection (buff icon / `Boon:` name), food detection (buff duration ≥ 10 min), `GetCVar("language.2")`, `GetSlotItemLink` on the quickslot wheel, `HasActiveCompanion`, poison slots, `IsInGamepadPreferredMode`;
+  - the `lang/$(language).lua` manifest line.
+- ✅ Settings panel through LibAddonMenu-2.0 (optional dependency, `/aiba settings`). Options: launcher visibility and scale, window scale and opacity, default goal, auto-open results, font size and high-contrast theme. Needs a check against the real LibAddonMenu on a live client.
+- ✅ Gamepad-mode fallback: in gamepad mode the window does not open and a chat message explains how to switch to keyboard and mouse mode. A real gamepad UI is still 💡.
+- 🚧 Localization: all UI texts go through `ADDON.L` (the English text is the key; message ids live in `lang/en.lua`), the other `lang/*.lua` files are empty (English fallback), and the client language is sent to the AI so it answers in it. Still to do: the actual translations.
+- 🚧 Collect more data. Done: mundus, food and quickslotted potion detection; armor weight counts; companion; mythic flag; poisons; subclass labelling (`subclass = true` on class lines of another class, via the optional `GetSkillLineClassId`, unverified: the label is absent if the function does not exist); weapon types come from the item link, so they are outfit-independent.
+- ✅ Error UX: the "companion not detected / not running" help card (start steps, last-seen text from the status timestamp), a Retry button (reloads the UI), and the same help on the Advice page while waiting.
+- ✅ Accessibility: font size (100/115/130%) and a high-contrast theme. Both apply after a UI reload. At 130% some fixed layouts may be tight, so check them on a live client.
 
-## Phase 2 — Smarter advice (v0.3) ⏳
+## Phase 2 — Smarter advice (v0.3) 🚧
 
 - ⏳ **Knowledge base (RAG).** Ship a versioned item-set and skill database (from LibSets data or UESP exports) and patch notes.
   - The companion injects the relevant facts so the AI does not hallucinate set bonuses.
-- ⏳ **Data-backed checks before the AI.** Run deterministic rules locally and send their results with the build:
-  - missing 5-piece set bonuses;
-  - mismatched trait or enchant;
-  - wrong resource stat;
-  - empty skill or champion slots.
-- ⏳ **More providers.**
-  - Native Anthropic and Gemini.
-  - OpenAI OAuth where available.
-  - Local Ollama presets.
-  - A model picker in the addon (written to Status).
-- ⏳ **Follow-up questions.** A "Why?" or "Alternative?" button on each suggestion sends a follow-up request with conversation context.
-- ⏳ Cost display: tokens and estimated price per analysis, shown in the advice footer.
+- ✅ **Data-backed checks before the AI** (`companion/src/checks.ts`). Local rules run on the export and their findings go into the prompt as facts. Done: partial or lone set pieces, missing traits and enchants, empty front/back bar slots, missing backup weapon, empty champion slots (only from 300 CP), unspent attribute points, no mundus or food detected, resource/damage mismatch for DPS goals. The rules use only language-independent data. Still to do: rules that need the knowledge base (trait or enchant fit for a set, wrong resource for a class).
+- 🚧 **More providers.** Done: native Anthropic and Gemini APIs, an Ollama preset, per-provider default models, all selected through environment variables (see the README), and a model override typed into the addon settings (`request.model`, sent with every request and used by the companion). Still to do:
+  - OpenAI OAuth where available;
+  - a model dropdown fed by the provider's model list, and the active model shown from Status;
+  - sign-in flows and keychain storage for the new providers (planned with the desktop app).
+- ✅ **Follow-up questions.** Every suggestion has "Why?" and "Alternative?" buttons. They send a new request with `followUp = { kind, index }`; the companion answers about that suggestion using the earlier analysis plus the fresh build export, and writes back the same analysis with a `followUps` list (and `baseRequestId`, so the applied marks survive). A failed follow-up keeps the analysis and shows `followUpError`. Needs a UI reload per question, like every request.
+- ✅ Cost display: token counts (and the price when the provider reports it, as OpenRouter does through `usage.cost`) are stored in `Response.usage` and shown in the advice footer.
 
 ## Phase 3 — Desktop app (v0.5) ⏳
 
-- ⏳ Tray app (Tauri preferred for size, Electron as fallback):
+- 🚧 Tray app (Tauri preferred for size, Electron as fallback). Not started; the headless part is done: `aiba watch` serves every ESO server (live, liveeu, pts). Still to do:
   - auto-start with the game;
-  - watches all ESO servers;
   - notifications.
 - ⏳ OS keychain storage for API keys (Windows Credential Manager / macOS Keychain).
-- ⏳ One-click addon install and update; detect Minion-managed installs.
+- 🚧 One-click addon install and update: `aiba install-addon` / `aiba update-addon` work on every ESO server and show the version change. Minion-managed installs cannot be detected reliably (Minion leaves no marker), so this only warns that Minion may overwrite the copy. A GUI one-click is part of the tray app.
 - ⏳ Signed installers and auto-update.
 
 ## Phase 4 — Build management (v0.7) 💡
 
-- 💡 Build history: keep every analysis per character, compare before and after, and track the applied checklist.
+- 🚧 Build history: the companion records every full analysis per character (`history/<name>.json`, newest 50) and `aiba history <name>` shows what changed between analyses (sets, gear, bars, champion stars). Still to do: an in-game history view and tracking the applied checklist across analyses.
 - 💡 Side-by-side "current vs recommended" bars and gear diff in game.
 - 💡 Integration with Armory / Wizard's Wardrobe / Dressing Room style loadouts:
   - export the recommended setup;
   - mark the items you already own (with an inventory and bank scan).
-- 💡 Export to the build-sharing format and link to build-site templates.
+- 🚧 Export: `aiba export <name> [--out file]` writes the latest analysis (build plus advice) as shareable Markdown. Still to do: build-site formats and templates.
 - 💡 Group mode: analyze a trial group composition (buff and debuff coverage) from multiple members.
 
 ## Phase 5 — Release and community (v1.0) ⏳
 
 - ⏳ Publish on ESOUI (Minion) with screenshots, changelog and FAQ, and publish the companion releases on GitHub.
-- ⏳ Privacy policy, opt-in telemetry (off by default), crash reporting for the companion.
-- ⏳ CI: GitHub Actions running `npm test` and `check:lua` and packaging the addon zip and companion binaries.
-- ⏳ APIVersion bump checklist for each ESO update.
+- 🚧 Privacy policy ([PRIVACY.md](PRIVACY.md)) is done. Opt-in telemetry and crash reporting are not started.
+- 🚧 CI: `.github/workflows/ci.yml` runs `npm test` and `check:lua` and packages the addon zip. Companion binaries are not built yet.
+- ✅ APIVersion bump checklist for each ESO update: [docs/RELEASING.md](docs/RELEASING.md). A [CHANGELOG.md](CHANGELOG.md) is kept.
 - 💡 Consoles: addons are now possible on console, but they cannot talk to a PC companion. Investigate a QR-code / web-companion flow.
 
 ## Constraints and risks

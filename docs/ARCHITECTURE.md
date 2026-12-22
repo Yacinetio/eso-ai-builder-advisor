@@ -23,8 +23,8 @@ The companion (`aiba watch`) closes the loop.
 1. The user picks goal, content and change level, presses **Analyze my build**, and confirms.
 2. `Collector.Collect()` stores the request in `AIBuildAdvisor_SV[...].request`, then `ReloadUI()` flushes SavedVariables.
 3. The companion sees the file change, parses the Lua (`luaTable.ts`) and picks the newest request across all accounts.
-4. The companion writes `Data/Response.lua` with `state = "analyzing"`, calls the AI with the system prompt and the build JSON, then validates the reply (`schema.ts`).
-5. The companion writes `Data/Response.lua` with `state = "done"`, or `"error"` with a message.
+4. The companion runs the local checks (`checks.ts`), writes `Data/Response.lua` with `state = "analyzing"`, calls the AI with the system prompt, the check findings and the build JSON, then validates the reply (`schema.ts`).
+5. The companion writes `Data/Response.lua` with `state = "done"` (plus token `usage` when known), or `"error"` with a message.
 6. The user presses **Check for results** (a reload). The addon matches `response.requestId == request.id` and shows the advice.
 
 ## Data contract
@@ -41,11 +41,19 @@ request = {
   gear = { { slot, name, set, trait, enchant, quality, weaponType, armorType, ... } },
   sets = { { name, equipped, max } },
   skillBars = { front = { { slot, id, name, ultimate } }, back = { ... } },
-  skillLines = { { type, name, rank, passives = { { name, rank, maxRank } } } },
+  skillLines = { { type, name, rank, subclass = true|nil, passives = { { name, rank, maxRank } } } },
   champion = { total, slotted = { { discipline, name, points } } },
-  attributes = { magicka, health, stamina }, stats = { ... }, buffs = { ... },
+  attributes = { magicka, health, stamina }, stats = { ... }, buffs = { { name, permanent, remainingSeconds, kind = "mundus|food|nil" } },
+  language = "en|de|fr|es|ru|zh|ja",              -- client language; the AI answers in it
+  armorWeights = { light, medium, heavy },        -- counts over the 7 armor slots
+  consumables = { mundus, food, potion, quickslot },
+  companion = { active, name },                   -- only when a companion is active
+  model = "gpt-4o-mini",                          -- optional model override from the addon settings
+  followUp = { kind = "why|alternative", index = 1 },  -- optional, see "Follow-up request"
 }
 ```
+
+Gear entries may also carry `mythic = true`; poisons use the slots `poison` and `backupPoison`.
 
 ### Response
 
@@ -58,8 +66,16 @@ AIBuildAdvisor_Response = {
   summary = "...", archetype = "Stamina Dragonknight DPS",
   suggestions = { { category = "sets", priority = "high", title, current, recommended, reason } },
   warnings = { "..." },
+  usage = { promptTokens = 1200, completionTokens = 300, costUsd = 0.0123 },  -- optional; costUsd only if the provider reports it
+  baseRequestId = "...",                          -- follow-up responses only: the request that produced the suggestions
+  followUps = { { kind = "why|alternative", index = 1, text = "...", generatedAt } },
+  followUpError = "...",                          -- a follow-up failed; the earlier analysis is kept
 }
 ```
+
+### Follow-up request
+
+A "Why?" or "Alternative?" click collects a fresh request with two extra fields, `followUp = { kind, index }` (1-based, into the previous response's suggestions) and optionally `model`. The companion answers in plain text using the previous response read from `Data/Response.lua`, then writes that response back with the answer appended to `followUps` and the new `requestId`. `request.model` (set in the addon settings) overrides the companion's default model for any request.
 
 Field values:
 - `category` is one of `gear, sets, traits, enchants, skills, passives, subclass, champion, attributes, mundus, food, rotation, other`.
@@ -81,9 +97,11 @@ The companion writes files atomically (temp file + rename) and escapes all strin
 
 | File | Role |
 |---|---|
-| `AIBuildAdvisor.lua` | Option lists, SavedVariables, state machine (`none/waiting/analyzing/error/done`), actions, slash commands |
+| `AIBuildAdvisor.lua` | Option lists, SavedVariables, state machine (`none/waiting/analyzing/error/done`), actions, slash commands, `ADDON.L` string lookup |
+| `lang/*.lua` | String tables per client language (`en` is the fallback; the manifest loads `lang/$(language).lua`). `ADDON.L(key, ...)` looks up the language table, then `en`, then uses the key itself (so English UI text doubles as the key) |
 | `Collector.lua` | Read-only export of the character; every API call is wrapped in `pcall` |
-| `Theme.lua` | Palette, fonts, icons, categories, and widget toolkit (buttons, cards, chips, pills, progress bars, `Canvas` for control reuse) |
+| `Theme.lua` | Palette, fonts, icons, categories, widget toolkit (buttons, cards, chips, pills, progress bars, `Canvas` for control reuse), and `ApplyAppearance` (font scale, high-contrast palette) |
+| `Settings.lua` | User settings (window and launcher scale, opacity, default goal, auto-open, font size, high contrast); builds the optional LibAddonMenu-2.0 panel |
 | `UI.lua` | Window shell: header, sidebar categories with badges, pages, scene (cursor and Esc), modal, toast, HUD launcher |
 | `Pages.lua` | Page renderers: Advisor wizard, Character, Gear & Sets, Skills, Champion, AI Advice |
 

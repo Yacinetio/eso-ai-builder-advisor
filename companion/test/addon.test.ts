@@ -117,7 +117,7 @@ test("full flow: wizard -> SavedVariables -> companion -> in-game results", asyn
 
   const request = vm.json<Record<string, any>>("AIBuildAdvisor.sv.request");
   assert.deepEqual(request.preferences, { goal: "tank", content: "archive", changeLevel: "full" });
-  assert.equal(request.gear.length, 10);
+  assert.equal(request.gear.length, 11);
   assert.equal(request.sets.length, 2);
   assert.equal(request.skillBars.front.length, 4);
   assert.equal(request.champion.slotted.length, 11);
@@ -212,4 +212,168 @@ test("error responses are shown with recovery actions", () => {
   assert.match(text, /The analysis failed/);
   assert.match(text, /HTTP 401: invalid key/);
   assert.match(text, /Check for results/);
+});
+
+test("the request carries the extra build data and the client language", () => {
+  const vm = new EsoVm();
+  vm.run('__language = "de"');
+  vm.loadAddon(undefined, "de");
+  vm.start();
+  vm.run("AIBuildAdvisor.SubmitAnalysis()");
+  const request = vm.json<Record<string, any>>("AIBuildAdvisor.sv.request");
+
+  assert.equal(request.language, "de");
+  assert.deepEqual(request.armorWeights, { light: 0, medium: 3, heavy: 4 });
+  assert.deepEqual(request.consumables, {
+    mundus: "Boon: The Thief",
+    food: "Ghastly Eye Bowl",
+    potion: "Crown Tri-Restoration Potion",
+  });
+  assert.deepEqual(request.companion, { active: true, name: "Bastian Hallix" });
+  const kinds = Object.fromEntries(request.buffs.map((b: any) => [b.name, b.kind]));
+  assert.deepEqual(kinds, { "Boon: The Thief": "mundus", "Ghastly Eye Bowl": "food", "Major Resolve": undefined });
+  assert.equal(request.gear.find((g: any) => g.slot === "poison")?.name, "Lethal Poison");
+  assert.equal(request.gear.find((g: any) => g.slot === "ring1")?.mythic, true);
+  assert.equal(request.gear.find((g: any) => g.slot === "head")?.mythic, undefined);
+});
+
+test("strings fall back to English when a language has no translation", () => {
+  const vm = new EsoVm();
+  vm.run('__language = "fr"');
+  vm.loadAddon(undefined, "fr");
+  vm.start();
+  assert.match(vm.eval('AIBuildAdvisor.L("LAUNCHER_SHOWN")') ?? "", /Launcher button shown/);
+  vm.run('AIBuildAdvisor.Strings.fr.LAUNCHER_SHOWN = "Bouton affiché."');
+  assert.equal(vm.eval('AIBuildAdvisor.L("LAUNCHER_SHOWN")'), "Bouton affiché.");
+  assert.equal(vm.eval('AIBuildAdvisor.L("UNKNOWN_KEY")'), "UNKNOWN_KEY");
+  assert.equal(vm.eval('AIBuildAdvisor.L("CONNECT_URL", "http://x")'), "Open this URL in your browser to connect: http://x");
+});
+
+test("gamepad mode shows a notice instead of the keyboard UI", () => {
+  const vm = freshGame();
+  vm.run("__gamepad = true");
+  vm.run('SLASH_COMMANDS["/aiba"]("")');
+  assert.equal(vm.eval("tostring(__controls.AIBA_Window.hidden)"), "true");
+  assert.match(vm.eval("__log.chat[#__log.chat]") ?? "", /not available in gamepad mode/);
+  vm.run("__gamepad = false");
+  vm.run('SLASH_COMMANDS["/aiba"]("")');
+  assert.equal(vm.eval("tostring(__controls.AIBA_Window.hidden)"), "false");
+});
+
+function gameWithLam(setup = ""): EsoVm {
+  const vm = new EsoVm();
+  vm.run("__installLam()");
+  vm.loadAddon();
+  if (setup) vm.run(setup);
+  vm.start();
+  return vm;
+}
+
+test("settings panel registers with LibAddonMenu and applies window settings", () => {
+  const vm = gameWithLam();
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.Settings.panel ~= nil)"), "true");
+  const names = vm.json<string[]>("(function() local n = {} for _, o in ipairs(__log.lam.options.AIBuildAdvisorSettings) do if o.type ~= 'header' then n[#n + 1] = o.name end end return n end)()");
+  assert.deepEqual(names, ["Window scale (%)", "Window opacity (%)", "Launcher button scale (%)", "Show launcher button",
+    "Default goal", "Open results automatically", "AI model", "Font size", "High contrast theme"]);
+
+  vm.run("AIBuildAdvisor.Settings.Set('windowScale', 90); AIBuildAdvisor.Settings.Set('windowOpacity', 80); AIBuildAdvisor.Settings.Set('launcherScale', 500)");
+  assert.equal(vm.eval("__controls.AIBA_Window.scale"), "0.9");
+  assert.equal(vm.eval("__controls.AIBA_Window.alpha"), "0.8");
+  assert.equal(Number(vm.eval("__controls.AIBA_Launcher.scale")), 2, "values are clamped");
+
+  vm.run("AIBuildAdvisor.Settings.SetDefaultGoal('tank')");
+  assert.equal(vm.eval("AIBuildAdvisor.sv.preferences.goal"), "tank");
+
+  vm.run('SLASH_COMMANDS["/aiba"]("settings")');
+  assert.equal(vm.eval("__log.lam.opened[1]"), "AIBuildAdvisorSettings");
+});
+
+test("without LibAddonMenu /aiba settings explains how to get the panel", () => {
+  const vm = freshGame();
+  vm.run('SLASH_COMMANDS["/aiba"]("settings")');
+  assert.match(vm.eval("__log.chat[#__log.chat]") ?? "", /LibAddonMenu-2\.0/);
+});
+
+test("results do not open automatically when the setting is off", async () => {
+  const vm = new EsoVm();
+  vm.run(`
+    AIBuildAdvisor_SV = { Default = { ["@Tester"] = { ["$AccountWide"] = { request = { id = "r1", createdAt = 1 }, settings = { autoOpenResults = false } } } } }
+  `);
+  vm.loadAddon();
+  vm.run('AIBuildAdvisor_Response = { requestId = "r1", state = "done", summary = "ok", suggestions = {}, provider = "P", model = "m" }');
+  vm.start();
+  assert.equal(vm.eval("tostring(__controls.AIBA_Window == nil or __controls.AIBA_Window.hidden)"), "true");
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.HasUnseenResults())"), "true", "the badge still shows new results");
+});
+
+test("accessibility: font scale and high contrast update the theme in place", () => {
+  const vm = freshGame();
+  const base = Number(vm.eval("AIBuildAdvisor.Theme.BASE_COLORS.border[2]"));
+  vm.run("AIBuildAdvisor.Theme.ApplyAppearance(130, true)");
+  assert.match(vm.eval("AIBuildAdvisor.Theme.FONTS.body") ?? "", /\|(\d+)/);
+  const bigger = Number(vm.eval("AIBuildAdvisor.Theme.FONTS.body:match('|(%d+)')"));
+  vm.run("AIBuildAdvisor.Theme.ApplyAppearance(100, false)");
+  const normal = Number(vm.eval("AIBuildAdvisor.Theme.FONTS.body:match('|(%d+)')"));
+  assert.ok(bigger > normal, "130% font is larger");
+  assert.equal(Number(vm.eval("AIBuildAdvisor.Theme.COLORS.border[2]")), base, "back to the base palette");
+
+  vm.run("AIBuildAdvisor.Theme.ApplyAppearance(100, true)");
+  assert.equal(Number(vm.eval("AIBuildAdvisor.Theme.COLORS.border[2]")), 1);
+  assert.equal(vm.eval("AIBuildAdvisor.Theme.HEX.text"), "FFFFFF");
+});
+
+test("companion help card explains how to recover and Retry reloads the UI", () => {
+  const vm = freshGame();
+  let text = vm.open("advisor");
+  assert.match(text, /Companion app not detected/);
+  assert.match(text, /aiba watch/);
+  assert.match(text, /aiba install-addon/);
+  assert.match(text, /Retry/);
+  vm.click("Retry");
+  vm.run("__runTimers()");
+  assert.equal(vm.eval("__log.reloads"), "1");
+
+  text = vm.open("advice");
+  assert.match(text, /No analysis yet/);
+  vm.run("AIBuildAdvisor.SubmitAnalysis()");
+  text = vm.open("advice");
+  assert.match(text, /Companion app not detected/, "waiting without a companion shows the help card");
+
+  const stopped = new EsoVm();
+  stopped.loadAddon();
+  stopped.run('AIBuildAdvisor_Status = { connected = true, companionRunning = false, provider = "OpenRouter", model = "m", updatedAt = 1766400000 - 7500 }');
+  stopped.start();
+  text = stopped.open("advisor");
+  assert.match(text, /The companion reported that it was stopped/);
+  assert.match(text, /Last companion update: 2 h ago/);
+  assert.match(text, /Retry/);
+});
+
+test("the advice footer shows token usage and cost when reported", () => {
+  const vm = new EsoVm();
+  vm.run(`
+    AIBuildAdvisor_SV = { Default = { ["@Tester"] = { ["$AccountWide"] = { request = { id = "r1", createdAt = 1 } } } } }
+  `);
+  vm.loadAddon();
+  vm.run('AIBuildAdvisor_Response = { requestId = "r1", state = "done", summary = "ok", suggestions = {}, provider = "P", model = "m", usage = { promptTokens = 1200, completionTokens = 300, costUsd = 0.0123 } }');
+  vm.start();
+  assert.match(vm.open("advice"), /Tokens: 1200 in \/ 300 out {2}-? {2}cost about \$0\.0123/);
+  vm.run("AIBuildAdvisor_Response.usage = nil");
+  assert.doesNotMatch(vm.open("advice"), /Tokens:/);
+});
+
+test("FormatAge produces readable ages", () => {
+  const vm = freshGame();
+  const ages = vm.json<string[]>("{ AIBuildAdvisor.FormatAge(5), AIBuildAdvisor.FormatAge(300), AIBuildAdvisor.FormatAge(7200), AIBuildAdvisor.FormatAge(200000) }");
+  assert.deepEqual(ages, ["just now", "5 min ago", "2 h ago", "2 d ago"]);
+});
+
+test("class lines of another class are flagged as subclass lines", () => {
+  const vm = freshGame();
+  vm.run("AIBuildAdvisor.SubmitAnalysis()");
+  const lines = vm.json<Array<Record<string, any>>>("AIBuildAdvisor.sv.request.skillLines");
+  const byName = Object.fromEntries(lines.map((l) => [l.name, l.subclass]));
+  assert.equal(byName["Ardent Flame"], false);
+  assert.equal(byName["Herald of the Tome"], true);
+  assert.equal(byName["Dual Wield"], undefined, "weapon lines are never flagged");
 });

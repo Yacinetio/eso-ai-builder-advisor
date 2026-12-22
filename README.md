@@ -48,21 +48,27 @@ In game, enable **AI Build Advisor** in the AddOns menu, then:
 
 | Command | What it does |
 |---|---|
-| `aiba watch` | Runs the local auth server and answers analysis requests automatically |
+| `aiba watch` | Runs the local auth server and answers analysis requests for every ESO server found (live, liveeu, pts) |
 | `aiba connect` / `aiba disconnect` | Connects or disconnects OpenRouter from the terminal |
 | `aiba analyze [--force]` | Answers the latest request once |
-| `aiba install-addon` | Installs or updates the addon (keeps your Data files) |
+| `aiba install-addon` | Installs the addon in every ESO folder (keeps your Data files) |
+| `aiba update-addon` | Updates an installed addon to the bundled version and shows old → new |
+| `aiba history [name]` | Lists a character's recorded analyses and what changed between them |
+| `aiba export [name] [--out file]` | Writes the latest analysis as shareable Markdown |
 | `aiba doctor` | Shows the detected folders and connection state |
 
+Analyses are recorded per character in the config folder (`history/<name>.json`, newest 50). Nothing is uploaded.
+
 Options:
-- `--eso-dir <dir>`: your ESO folder, e.g. `...\Elder Scrolls Online\liveeu`.
+- `--eso-dir <dir>`: serve only this ESO folder, e.g. `...\Elder Scrolls Online\liveeu`. Without it, all detected servers are served.
 - `--model <id>`: the model to use, default `openrouter/auto`.
 - `--port <n>`: the local server port, default `47823`.
 
 Environment variables:
 - `AIBA_ESO_DIR`, `AIBA_MODEL`, `AIBA_PORT`: same as the options above.
-- `AIBA_BASE_URL` + `AIBA_API_KEY`: any OpenAI-compatible endpoint, such as a local Ollama or LM Studio.
-- `OPENAI_API_KEY`: use OpenAI directly.
+- `AIBA_PROVIDER` (`openai`, `anthropic`, `gemini` or `ollama`): pick a provider explicitly. Without it, a set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` is used when you are not signed in to OpenRouter. Each provider has its own default model unless you pass `--model`.
+- `OLLAMA_HOST`: address of a local Ollama (default `http://localhost:11434`; no key needed).
+- `AIBA_BASE_URL` + `AIBA_API_KEY`: any other OpenAI-compatible endpoint, such as LM Studio.
 
 ### In-game commands
 
@@ -73,6 +79,7 @@ Environment variables:
 | `/aiba connect` | Start the AI sign-in |
 | `/aiba analyze` | Send the build with the saved preferences |
 | `/aiba launcher` | Show or hide the floating button |
+| `/aiba settings` | Open the settings panel (needs the optional LibAddonMenu-2.0 addon) |
 
 ## Privacy
 
