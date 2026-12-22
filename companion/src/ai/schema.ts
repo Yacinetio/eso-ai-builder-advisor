@@ -16,14 +16,32 @@ export interface Suggestion {
   reason: string;
 }
 
+/** Keys of the stats the addon exports (`request.stats`); the only ones a comparison can use. */
+export const STAT_KEYS = [
+  "maxHealth", "maxMagicka", "maxStamina", "spellDamage", "weaponDamage", "spellCritical", "weaponCritical",
+  "spellPenetration", "physPenetration", "magickaRecovery", "staminaRecovery", "healthRecovery",
+  "spellResistance", "physResistance", "critResistance",
+] as const;
+export type StatKey = (typeof STAT_KEYS)[number];
+
+/** AI estimate of one stat after all suggestions are applied. `current` is filled in by the companion from the export. */
+export interface StatChange {
+  stat: StatKey;
+  expected: number;
+  current?: number;
+  note?: string;
+}
+
 export interface Analysis {
   summary: string;
   archetype?: string;
   suggestions: Suggestion[];
+  statChanges?: StatChange[];
   warnings: string[];
 }
 
 export const MAX_SUGGESTIONS = 15;
+const MAX_NOTE = 160;
 const MAX_TEXT = 700;
 
 export class AnalysisFormatError extends Error {}
@@ -84,10 +102,43 @@ export function parseAnalysis(raw: string): Analysis {
     : [];
 
   const archetype = text(obj.archetype, "archetype", false);
+  const statChanges = parseStatChanges(obj.statChanges);
   return {
     summary: text(obj.summary, "summary", true)!,
     ...(archetype ? { archetype } : {}),
     suggestions,
+    ...(statChanges.length ? { statChanges } : {}),
     warnings,
   };
+}
+
+/** Lenient: the estimate is optional, so malformed or unknown entries are dropped instead of failing the analysis. */
+function parseStatChanges(value: unknown): StatChange[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: StatChange[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const e = entry as Record<string, unknown>;
+    const stat = String(e.stat ?? "");
+    const expected = typeof e.expected === "string" ? Number(e.expected) : e.expected;
+    if (!(STAT_KEYS as readonly string[]).includes(stat) || seen.has(stat)) continue;
+    if (typeof expected !== "number" || !Number.isFinite(expected) || expected < 0 || expected > 10_000_000) continue;
+    seen.add(stat);
+    const note = typeof e.note === "string" ? e.note.trim().slice(0, MAX_NOTE) : "";
+    out.push({ stat: stat as StatKey, expected: Math.round(expected), ...(note ? { note } : {}) });
+  }
+  return out;
+}
+
+/** Adds the player's real value of each stat (from the export), so the AI can only change the "after" side. */
+export function attachCurrentStats(changes: StatChange[] | undefined, stats: unknown): StatChange[] | undefined {
+  if (!changes?.length || typeof stats !== "object" || stats === null) return undefined;
+  const source = stats as Record<string, unknown>;
+  const out: StatChange[] = [];
+  for (const change of changes) {
+    const current = source[change.stat];
+    if (typeof current === "number" && Number.isFinite(current)) out.push({ ...change, current: Math.round(current) });
+  }
+  return out.length ? out : undefined;
 }

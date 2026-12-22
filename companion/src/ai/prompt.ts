@@ -1,6 +1,6 @@
 import type { AddonResponse, BuildRequest, FollowUpRequest } from "../bridge.js";
 import { formatChecks, runChecks } from "../checks.js";
-import { CATEGORIES, MAX_SUGGESTIONS } from "./schema.js";
+import { CATEGORIES, MAX_SUGGESTIONS, STAT_KEYS } from "./schema.js";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -27,6 +27,7 @@ Rules:
 - Prefer widely available or easy-to-farm options unless a full rebuild is allowed.
 - The game is updated frequently. If a recommendation may be affected by recent balance changes you are not sure about, say so in "warnings".
 - Do not invent stats. If data is missing, mention it in "warnings".
+- "statChanges" values are estimates of the same stats as in the export's "stats" (same numbers and scale), computed from the current value plus the effect of your suggestions. Only include a stat when you can justify the change; the player sees them labelled as estimates.
 - Keep each text field short (max ~300 characters); the result is shown in a small in-game window.
 - Return at most ${MAX_SUGGESTIONS} suggestions, most impactful first.
 
@@ -43,6 +44,9 @@ Respond with ONLY a JSON object, no markdown, matching:
       "recommended": string,    // what to change it to
       "reason": string          // why it helps the goal
     }
+  ],
+  "statChanges": [              // optional rough estimate of the stats AFTER applying all suggestions; omit stats you cannot estimate
+    { "stat": one of ${JSON.stringify(STAT_KEYS)}, "expected": number, "note": string /* optional, short */ }
   ],
   "warnings": string[]
 }`;

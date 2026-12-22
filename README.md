@@ -12,6 +12,7 @@ Review your character in game and ask an AI how to improve it for your goal.
 5. Read the results in **AI Advice**:
    - suggestions are color-coded by priority, filterable by category, and can be ticked off as you apply them;
    - each suggestion shows **current → change to** and the reason.
+6. Open **Compare** to see your current build next to the recommended one: a stats table (before, now, and the AI's estimate after the changes, with the difference) and every suggestion as current → recommended with its applied state. The "after" numbers are rough AI estimates, never game values; "before" comes straight from your export.
 
 ```
 ┌──────────── ESO client ────────────┐         ┌──────── Companion (Node) ────────┐
@@ -75,7 +76,7 @@ Environment variables:
 | Command | Opens or does |
 |---|---|
 | `/aiba` | Toggle the window |
-| `/aiba character`, `gear`, `skills`, `champion`, `advice` | Open that page |
+| `/aiba character`, `gear`, `skills`, `champion`, `advice`, `compare` | Open that page |
 | `/aiba connect` | Start the AI sign-in |
 | `/aiba analyze` | Send the build with the saved preferences |
 | `/aiba launcher` | Show or hide the floating button |

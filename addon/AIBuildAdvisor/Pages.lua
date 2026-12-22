@@ -5,7 +5,7 @@ local T = ADDON.Theme
 local Pages = {}
 ADDON.Pages = Pages
 
-Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice" }
+Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare" }
 Pages.filter = "all"
 Pages.hideDone = false
 
@@ -877,6 +877,216 @@ local function RenderAdvice(canvas)
 end
 
 -- ---------------------------------------------------------------------------
+-- Page: Compare (current build vs. what the AI recommends)
+-- ---------------------------------------------------------------------------
+local COMPARE_STATS = {
+    { "maxHealth", "Max health" }, { "maxMagicka", "Max magicka" }, { "maxStamina", "Max stamina" },
+    { "weaponDamage", "Weapon damage" }, { "spellDamage", "Spell damage" },
+    { "weaponCritical", "Weapon crit" }, { "spellCritical", "Spell crit" },
+    { "physPenetration", "Phys. penetration" }, { "spellPenetration", "Spell penetration" },
+    { "healthRecovery", "Health recovery" }, { "magickaRecovery", "Magicka recovery" }, { "staminaRecovery", "Stamina recovery" },
+    { "physResistance", "Physical resist" }, { "spellResistance", "Spell resist" }, { "critResistance", "Crit resistance" },
+}
+
+local function SignedNumber(value)
+    return (value > 0 and "+" or value < 0 and "-" or "") .. Number(math.abs(value))
+end
+
+-- Table of stats: before (at analysis time), now (live), after (AI estimate) and the change.
+-- rows = { { label, before, now, after, note? }, ... }
+local function CompareTable(canvas, key, rows)
+    local rowH, headH = 26, 30
+    local W = canvas.width
+    local rw = W - 32
+    local columns = {
+        { id = "name", right = rw - 452, width = rw - 452, align = TEXT_ALIGN_LEFT },
+        { id = "before", right = rw - 348, width = 100 },
+        { id = "now", right = rw - 242, width = 100 },
+        { id = "after", right = rw - 136, width = 100 },
+        { id = "change", right = rw, width = 130 },
+    }    local function Cells(parent, font, color)
+        local cells = {}
+        for _, col in ipairs(columns) do
+            local label = T.Label(parent, font, color)
+            label:SetWidth(col.width)
+            label:SetHorizontalAlignment(col.align or TEXT_ALIGN_RIGHT)
+            cells[col.id] = label
+        end
+        return cells
+    end
+    local function Place(cells, parent, y)
+        for _, col in ipairs(columns) do
+            local label = cells[col.id]
+            label:ClearAnchors()
+            label:SetAnchor(TOPLEFT, parent, TOPLEFT, col.right - col.width, y)
+        end
+    end
+
+    local card = canvas:Get(key, function(p)
+        local c = T.Panel(p)
+        c.aibaHeadRow = T.Container(c)
+        c.aibaHead = Cells(c.aibaHeadRow, T.FONTS.tiny, T.COLORS.muted)
+        c.aibaHead.name:SetText(L("STAT"))
+        c.aibaHead.before:SetText(L("BEFORE"))
+        c.aibaHead.now:SetText(L("NOW"))
+        c.aibaHead.after:SetText(L("AFTER (EST.)"))
+        c.aibaHead.change:SetText(L("CHANGE"))
+        c.aibaRows = {}
+        return c
+    end)
+    card.aibaHeadRow:ClearAnchors()
+    card.aibaHeadRow:SetDimensions(rw, headH)
+    card.aibaHeadRow:SetAnchor(TOPLEFT, card, TOPLEFT, 16, 8)
+    Place(card.aibaHead, card.aibaHeadRow, 6)
+
+    for i, row in ipairs(rows) do
+        local r = card.aibaRows[i]
+        if not r then
+            r = T.Container(card)
+            r:SetMouseEnabled(true)
+            r.aibaCells = Cells(r, T.FONTS.small, T.COLORS.text)
+            r.aibaCells.name:SetColor(T.Unpack(T.COLORS.muted))
+            card.aibaRows[i] = r
+        end
+        r:SetHidden(false)
+        r:ClearAnchors()
+        r:SetDimensions(rw, rowH)
+        r:SetAnchor(TOPLEFT, card, TOPLEFT, 16, 8 + headH + (i - 1) * rowH)
+        Place(r.aibaCells, r, 3)
+        local delta = row.after - row.before
+        local percent = row.before ~= 0 and (delta / row.before * 100) or nil
+        local color = delta > 0 and T.COLORS.ok or delta < 0 and T.COLORS.bad or T.COLORS.muted
+        r.aibaCells.name:SetText(row.label)
+        r.aibaCells.before:SetText(Number(row.before))
+        r.aibaCells.now:SetText(Number(row.now))
+        r.aibaCells.now:SetColor(T.Unpack(type(row.now) == "number" and delta > 0 and row.now >= row.after and T.COLORS.ok or T.COLORS.text))
+        r.aibaCells.after:SetText(Number(row.after))
+        r.aibaCells.change:SetText(delta == 0 and "=" or
+            SignedNumber(delta) .. (percent and string.format("  (%+.1f%%)", percent) or ""))
+        r.aibaCells.change:SetColor(T.Unpack(color))
+        T.Tooltip(r, row.note)
+    end
+    for i = #rows + 1, #card.aibaRows do card.aibaRows[i]:SetHidden(true) end
+
+    local height = 8 + headH + #rows * rowH + 12
+    card:SetDimensions(W, height)
+    canvas:Place(card, 0, canvas.y)
+    canvas.y = canvas.y + height + 10
+end
+
+-- One suggestion as "current -> recommended".
+local function ChangeCard(canvas, key, suggestion, done)
+    local W = canvas.width
+    local card = canvas:Get(key, function(p)
+        local c = T.Panel(p)
+        c.aibaStripe = T.Rect(c, T.COLORS.gold)
+        c.aibaStripe:SetWidth(4)
+        c.aibaStripe:SetAnchor(TOPLEFT, c, TOPLEFT, 0, 0)
+        c.aibaStripe:SetAnchor(BOTTOMLEFT, c, BOTTOMLEFT, 0, 0)
+        c.aibaIcon = T.Texture(c, nil, 24)
+        c.aibaIcon:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 12)
+        c.aibaTitle = T.Label(c, T.FONTS.h3)
+        c.aibaTitle:SetAnchor(TOPLEFT, c, TOPLEFT, 48, 12)
+        c.aibaStatus = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
+        c.aibaStatus:SetAnchor(TOPRIGHT, c, TOPRIGHT, -16, 14)
+        c.aibaFromTag = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
+        c.aibaFromTag:SetText(L("CURRENT"))
+        c.aibaFrom = T.Label(c, T.FONTS.body, T.COLORS.muted)
+        c.aibaArrow = T.Label(c, T.FONTS.h2, T.COLORS.gold)
+        c.aibaArrow:SetText("->")
+        c.aibaToTag = T.Label(c, T.FONTS.tiny, T.COLORS.ok)
+        c.aibaToTag:SetText(L("CHANGE TO"))
+        c.aibaTo = T.Label(c, T.FONTS.body, T.COLORS.text)
+        return c
+    end)
+
+    local category = T.CATEGORIES[suggestion.category] or T.CATEGORIES.other
+    local priority = T.PRIORITY[suggestion.priority] or T.PRIORITY.medium
+    card.aibaStripe:SetColor(T.Unpack(T.COLORS[priority.color]))
+    card.aibaIcon:SetTexture(category.icon)
+    card.aibaIcon:SetColor(T.Unpack(T.COLORS.gold))
+    card.aibaTitle:SetWidth(W - 48 - 120)
+    card.aibaTitle:SetText(suggestion.title or "")
+    card.aibaStatus:SetText(done and L("APPLIED") or L("TO DO"))
+    card.aibaStatus:SetColor(T.Unpack(done and T.COLORS.ok or T.COLORS.muted))
+
+    local textW = (W - 48 - 24 - 36) / 2
+    local y = 12 + math.max(24, card.aibaTitle:GetTextHeight()) + 8
+    local toX = 48 + textW + 36
+    card.aibaFromTag:ClearAnchors()
+    card.aibaFromTag:SetAnchor(TOPLEFT, card, TOPLEFT, 48, y)
+    card.aibaToTag:ClearAnchors()
+    card.aibaToTag:SetAnchor(TOPLEFT, card, TOPLEFT, toX, y)
+    y = y + 16
+    card.aibaFrom:ClearAnchors()
+    card.aibaFrom:SetAnchor(TOPLEFT, card, TOPLEFT, 48, y)
+    card.aibaFrom:SetWidth(textW)
+    card.aibaFrom:SetText((suggestion.current and suggestion.current ~= "") and suggestion.current or "-")
+    card.aibaTo:ClearAnchors()
+    card.aibaTo:SetAnchor(TOPLEFT, card, TOPLEFT, toX, y)
+    card.aibaTo:SetWidth(textW)
+    card.aibaTo:SetText(suggestion.recommended or "")
+    card.aibaArrow:ClearAnchors()
+    card.aibaArrow:SetAnchor(TOPLEFT, card, TOPLEFT, 48 + textW + 6, y - 2)
+
+    local height = y + math.max(card.aibaFrom:GetTextHeight(), card.aibaTo:GetTextHeight(), 20) + 14
+    card:SetDimensions(W, height)
+    card:SetAlpha(done and 0.55 or 1)
+    canvas:Place(card, 0, canvas.y)
+    canvas.y = canvas.y + height + 8
+end
+
+local function RenderCompare(canvas)
+    local response = ADDON.GetRequestState() == "done" and ADDON.GetMatchingResponse() or nil
+    if not response then
+        EmptyState(canvas, "empty", T.ICONS.compare, L("Nothing to compare yet"),
+            L("Run an analysis first. This tab then shows your current build next to the recommended one, with the expected stat changes."),
+            { label = L("Go to Advisor"), onClick = function() UI().ShowPage("advisor") end })
+        return
+    end
+
+    local suggestions = response.suggestions or {}
+    local requestId = response.baseRequestId or response.requestId
+    local live = ADDON.Collector.CollectStats()
+
+    local rows = {}
+    local byStat = {}
+    for _, change in ipairs(response.statChanges or {}) do
+        if type(change) == "table" and type(change.stat) == "string" then byStat[change.stat] = change end
+    end
+    for _, def in ipairs(COMPARE_STATS) do
+        local change = byStat[def[1]]
+        if change and type(change.current) == "number" and type(change.expected) == "number" then
+            rows[#rows + 1] = {
+                label = L(def[2]), before = change.current, after = change.expected,
+                now = live[def[1]], note = change.note,
+            }
+        end
+    end
+
+    canvas:Section("cmpStats", L("Stats: before and after"), L("After values are rough AI estimates, not game numbers"))
+    if #rows == 0 then
+        canvas:Text("noStats", L("The AI gave no stat estimate for this analysis."), T.FONTS.body, T.COLORS.muted)
+    else
+        CompareTable(canvas, "statTable", rows)
+        canvas:Text("statNote", T.Hex("muted", L("Before = your stats when the build was analyzed, Now = your stats at this moment. Hover a row for the AI's note.")),
+            T.FONTS.tiny, T.COLORS.muted)
+    end
+
+    local doneCount = 0
+    for i = 1, #suggestions do
+        if ADDON.IsSuggestionDone(requestId, i) then doneCount = doneCount + 1 end
+    end
+    canvas:Section("cmpChanges", L("Changes: current to recommended"), L("%d of %d suggestions applied", doneCount, #suggestions))
+    for index, suggestion in ipairs(suggestions) do
+        ChangeCard(canvas, "chg" .. index, suggestion, ADDON.IsSuggestionDone(requestId, index))
+    end
+    if #suggestions == 0 then
+        canvas:Text("noChanges", L("Nothing to change - the AI found no improvements."), T.FONTS.body, T.COLORS.muted)
+    end
+end
+
+-- ---------------------------------------------------------------------------
 -- Page definitions (title and subtitle are translated when shown)
 -- ---------------------------------------------------------------------------
 Pages.DEFS = {
@@ -899,6 +1109,10 @@ Pages.DEFS = {
     champion = {
         title = "Champion", subtitle = "Slotted champion stars",
         icon = T.ICONS.champion, render = RenderChampion, action = RefreshAction,
+    },
+    compare = {
+        title = "Compare", subtitle = "Your current build next to the recommended one",
+        icon = T.ICONS.compare, render = RenderCompare,
     },
     advice = {
         title = "AI Advice", subtitle = "Personalized recommendations for your goal",

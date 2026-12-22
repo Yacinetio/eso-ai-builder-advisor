@@ -13,6 +13,7 @@
 - "Why?" and "Alternative?" follow-up questions on every suggestion.
 - `aiba watch` serves all ESO servers; `aiba update-addon`; per-character build history with `aiba history`; `aiba export` writes an analysis as Markdown.
 - A model override set in the addon (`settings.model`).
+- **Compare** tab (`/aiba compare`): stats before / now / estimated after with the difference, and every suggestion as current → recommended. The AI returns optional `statChanges`; the companion validates them and adds the real "before" values from the export.
 - CI workflow, privacy policy and release checklist.
 
 ## 0.1.0

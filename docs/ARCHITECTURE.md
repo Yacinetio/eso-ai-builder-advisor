@@ -103,7 +103,7 @@ The companion writes files atomically (temp file + rename) and escapes all strin
 | `Theme.lua` | Palette, fonts, icons, categories, widget toolkit (buttons, cards, chips, pills, progress bars, `Canvas` for control reuse), and `ApplyAppearance` (font scale, high-contrast palette) |
 | `Settings.lua` | User settings (window and launcher scale, opacity, default goal, auto-open, font size, high contrast); builds the optional LibAddonMenu-2.0 panel |
 | `UI.lua` | Window shell: header, sidebar categories with badges, pages, scene (cursor and Esc), modal, toast, HUD launcher |
-| `Pages.lua` | Page renderers: Advisor wizard, Character, Gear & Sets, Skills, Champion, AI Advice |
+| `Pages.lua` | Page renderers: Advisor wizard, Character, Gear & Sets, Skills, Champion, AI Advice, Compare |
 
 ESO controls cannot be destroyed, so pages render through a keyed `Canvas` that reuses controls across refreshes. The tests assert that the control count stays bounded.
 

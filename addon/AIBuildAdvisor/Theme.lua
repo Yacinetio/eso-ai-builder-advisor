@@ -103,6 +103,7 @@ T.ICONS = {
     skills    = "/esoui/art/mainmenu/menubar_skills_up.dds",
     champion  = "/esoui/art/mainmenu/menubar_champion_up.dds",
     advice    = "/esoui/art/mainmenu/menubar_notifications_up.dds",
+    compare   = "/esoui/art/mainmenu/menubar_collections_up.dds",
     dps       = "/esoui/art/lfg/lfg_icon_dps.dds",
     tank      = "/esoui/art/lfg/lfg_icon_tank.dds",
     healer    = "/esoui/art/lfg/lfg_icon_healer.dds",

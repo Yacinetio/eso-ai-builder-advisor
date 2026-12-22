@@ -1,6 +1,6 @@
 import type { EsoPaths } from "./config.js";
 import { buildFollowUpMessages, buildMessages } from "./ai/prompt.js";
-import { parseAnalysis } from "./ai/schema.js";
+import { attachCurrentStats, parseAnalysis } from "./ai/schema.js";
 import type { AiProvider, TokenUsage } from "./ai/client.js";
 import { readLatestRequest, readResponse, writeResponse, type AddonResponse, type BuildRequest } from "./bridge.js";
 
@@ -125,7 +125,8 @@ export async function processLatestRequest(
   try {
     const completion = await provider.complete(buildMessages(request));
     const { content, usage } = typeof completion === "string" ? { content: completion, usage: undefined } : completion;
-    const analysis = parseAnalysis(content);
+    const { statChanges: estimated, ...analysis } = parseAnalysis(content);
+    const statChanges = attachCurrentStats(estimated, request.stats);
     const response: AddonResponse = {
       requestId: request.id,
       state: "done",
@@ -134,6 +135,7 @@ export async function processLatestRequest(
       model: provider.model,
       ...(usage ? { usage } : {}),
       ...analysis,
+      ...(statChanges ? { statChanges } : {}),
     };
     writeResponse(paths, response);
     try {

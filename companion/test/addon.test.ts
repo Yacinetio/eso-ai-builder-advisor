@@ -149,6 +149,11 @@ test("full flow: wizard -> SavedVariables -> companion -> in-game results", asyn
             { category: "gear", priority: "low", title: "Use heavy armor – Ébène", recommended: "Heavy armor with Sturdy", reason: "Resistances." },
           ],
           warnings: ["Patch notes may have changed Pearlescent Ward."],
+          statChanges: [
+            { stat: "maxHealth", expected: 20000, note: "Heavy armor adds health." },
+            { stat: "weaponDamage", expected: 100 },
+            { stat: "bogus", expected: 5 },
+          ],
         }) + "\n```";
       },
     };
@@ -192,6 +197,21 @@ test("full flow: wizard -> SavedVariables -> companion -> in-game results", asyn
     vm2.click("Hide applied");
     text = vm2.windowText();
     assert.equal((text.match(/SUGGESTION \d/g) ?? []).length, 2);
+
+    // Compare tab: stats before/after and current -> recommended.
+    const compare = vm2.open("compare");
+    assert.match(compare, /STATS: BEFORE AND AFTER/);
+    assert.match(compare, /Max health/);
+    assert.match(compare, /\+12,877 {2}\(\+180\.8%\)/);
+    assert.match(compare, /-35,023 {2}\(-99\.7%\)/);
+    assert.doesNotMatch(compare, /bogus/i);
+    assert.doesNotMatch(compare, /Max magicka/, "stats without an estimate are not listed");
+    assert.match(compare, /1 of 3 suggestions applied/);
+    assert.match(compare, /Replace Kinras's Wrath[\s\S]*Kinras's Wrath[\s\S]*Pearlescent Ward/);
+    assert.match(compare, /APPLIED/);
+    assert.match(compare, /TO DO/);
+    vm2.hover("Max health");
+    assert.equal(vm2.eval("__log.tooltips[#__log.tooltips]"), "Heavy armor adds health.");
 
     // Results were marked as seen -> no auto-open on next login.
     assert.equal(vm2.eval("AIBuildAdvisor.sv.lastSeenResponseId"), request.id);
