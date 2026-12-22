@@ -273,6 +273,8 @@ local function HandleSlashCommand(args)
         ADDON.Print(ADDON.sv.launcher.shown and ADDON.L("LAUNCHER_SHOWN") or ADDON.L("LAUNCHER_HIDDEN"))
     elseif command == "settings" then
         ADDON.Settings.Open()
+    elseif command == "mouse" then
+        ADDON.UI.ToggleMouseDebug()
     else
         ADDON.Print(ADDON.L("COMMANDS"))
     end

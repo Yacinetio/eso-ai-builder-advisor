@@ -285,6 +285,18 @@ end
 function EVENT_MANAGER:UnregisterForEvent(name, event)
     if self.events[event] then self.events[event][name] = nil end
 end
+EVENT_MANAGER.updates = {}
+function EVENT_MANAGER:RegisterForUpdate(name, interval, fn)
+    assertNumber(interval, "update interval")
+    assert(type(fn) == "function", "update callback must be a function")
+    self.updates[name] = fn
+end
+function EVENT_MANAGER:UnregisterForUpdate(name) self.updates[name] = nil end
+function __runUpdates()
+    for _, fn in pairs(EVENT_MANAGER.updates) do fn() end
+end
+__mouseOver = nil
+function WINDOW_MANAGER:GetMouseOverControl() return __mouseOver end
 function __fire(event, ...)
     local handlers = {}
     for _, fn in pairs(EVENT_MANAGER.events[event] or {}) do handlers[#handlers + 1] = fn end

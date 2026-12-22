@@ -113,12 +113,30 @@ test("the addon uses a raised registered top-level window", () => {
   assert.equal(vm.eval("AIBuildAdvisor.sv.preferences.goal"), "tank");
   vm.click("Analyze my build");
   assert.match(vm.windowText(), /Send your build\?/);
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.UI.modal.mouseEnabled)"), "true", "the shown dialog blocks clicks behind it");
   vm.run("AIBuildAdvisor.UI.Close()");
   assert.equal(vm.eval("tostring(__controls.AIBA_Window.hidden)"), "true");
   vm.open("advisor");
   assert.doesNotMatch(vm.windowText(), /Send your build\?/, "reopening dismisses a stale confirmation");
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.UI.modal.mouseEnabled)"), "false", "the hidden dialog never takes the mouse");
   vm.open("character");
   assert.match(vm.windowText(), /Ondrel Ashborn/, "opening a page while visible refreshes it");
+});
+
+test("/aiba mouse reports the control under the cursor", () => {
+  const vm = freshGame();
+  vm.open("advisor");
+  vm.run('SLASH_COMMANDS["/aiba"]("mouse")');
+  vm.run("__mouseOver = __controls.AIBA_WindowClose");
+  vm.run("__runUpdates()");
+  vm.run("__runUpdates()");
+  const chat = () => String(vm.eval('table.concat(__log.chat, "\\n")'));
+  assert.match(chat(), /Mouse diagnostic started/);
+  assert.match(chat(), /Mouse over: AIBA_WindowClose < AIBA_Panel\d+ < AIBA_Window {2}\[click handler: yes\]/);
+  assert.equal((chat().match(/Mouse over: AIBA_WindowClose/g) ?? []).length, 1, "only changes are printed");
+  vm.run('SLASH_COMMANDS["/aiba"]("mouse")');
+  assert.match(chat(), /Mouse diagnostic stopped/);
+  assert.equal(vm.eval("tostring(next(EVENT_MANAGER.updates))"), "nil");
 });
 
 test("full flow: wizard -> SavedVariables -> companion -> in-game results", async () => {

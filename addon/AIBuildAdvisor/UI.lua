@@ -243,7 +243,7 @@ end
 local function CreateModal(win)
     local overlay = T.Panel(win, T.COLORS.overlay, { 0, 0, 0, 0 })
     overlay:SetAnchorFill(win)
-    overlay:SetMouseEnabled(true) -- swallow clicks behind the dialog
+    overlay:SetMouseEnabled(false) -- only enabled while the dialog is shown
     overlay:SetDrawLevel(50)
     overlay:SetHidden(true)
     UI.modal = overlay
@@ -259,7 +259,7 @@ local function CreateModal(win)
     UI.modalText:SetAnchor(TOPLEFT, UI.modalTitle, BOTTOMLEFT, 0, 12)
     UI.modalText:SetWidth(432)
 
-    UI.modalCancel = T.Button(box, ADDON.L("Cancel"), 140, 36, "ghost", function() overlay:SetHidden(true) end)
+    UI.modalCancel = T.Button(box, ADDON.L("Cancel"), 140, 36, "ghost", function() UI.HideModal() end)
     UI.modalCancel:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -180, -20)
     UI.modalConfirm = T.Button(box, ADDON.L("Confirm"), 150, 36, "primary")
     UI.modalConfirm:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -20, -20)
@@ -270,10 +270,16 @@ function UI.Confirm(title, text, confirmLabel, onConfirm)
     UI.modalText:SetText(text)
     UI.modalBox:SetDimensions(480, math.min(560, math.max(230, 130 + UI.modalText:GetTextHeight())))
     T.ConfigureButton(UI.modalConfirm, confirmLabel, "primary", function()
-        UI.modal:SetHidden(true)
+        UI.HideModal()
         onConfirm()
     end)
+    UI.modal:SetMouseEnabled(true) -- swallow clicks behind the dialog
     UI.modal:SetHidden(false)
+end
+
+function UI.HideModal()
+    UI.modal:SetHidden(true)
+    UI.modal:SetMouseEnabled(false)
 end
 
 -- ---------------------------------------------------------------------------
@@ -393,7 +399,7 @@ function UI.Init()
 end
 
 function UI.OnShowing()
-    UI.modal:SetHidden(true)
+    UI.HideModal()
     UI.Refresh()
 end
 
@@ -419,6 +425,42 @@ end
 
 function UI.Toggle()
     if UI.IsOpen() then UI.Close() else UI.Open() end
+end
+
+-- Diagnostic (/aiba mouse): prints the control under the cursor whenever it changes.
+local MOUSE_DEBUG_NAME = "AIBuildAdvisor_MouseDebug"
+
+local function DescribeControl(control)
+    if not control then return "(nothing)" end
+    local path, node = {}, control
+    while node and node ~= GuiRoot and #path < 4 do
+        local name = node.GetName and node:GetName() or ""
+        path[#path + 1] = name ~= "" and name or "?"
+        node = node.GetParent and node:GetParent() or nil
+    end
+    local clickable = control.GetHandler
+        and (control:GetHandler("OnMouseUp") or control:GetHandler("OnClicked")) and "yes" or "no"
+    return table.concat(path, " < ") .. "  [click handler: " .. clickable .. "]"
+end
+
+function UI.ToggleMouseDebug()
+    if UI.mouseDebug then
+        EVENT_MANAGER:UnregisterForUpdate(MOUSE_DEBUG_NAME)
+        UI.mouseDebug = false
+        ADDON.Print("Mouse diagnostic stopped.")
+        return
+    end
+    UI.mouseDebug = true
+    UI.lastMouseOver = false
+    ADDON.Print(string.format("Mouse diagnostic started (window hidden=%s, modal hidden=%s). Hover the buttons, then /aiba mouse to stop.",
+        tostring(UI.window:IsHidden()), tostring(UI.modal:IsHidden())))
+    EVENT_MANAGER:RegisterForUpdate(MOUSE_DEBUG_NAME, 200, function()
+        local control = WINDOW_MANAGER:GetMouseOverControl()
+        if control ~= UI.lastMouseOver then
+            UI.lastMouseOver = control
+            ADDON.Print("Mouse over: " .. DescribeControl(control))
+        end
+    end)
 end
 
 -- silent = true skips re-rendering (used before the window is visible).
