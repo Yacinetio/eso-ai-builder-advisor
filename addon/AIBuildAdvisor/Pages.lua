@@ -892,6 +892,59 @@ local function SignedNumber(value)
     return (value > 0 and "+" or value < 0 and "-" or "") .. Number(math.abs(value))
 end
 
+-- Names of the equipped sets, bar skills, champion stars and gear of an export-shaped build.
+local function BuildNames(build)
+    local function names(list, format)
+        local out = {}
+        for _, item in ipairs(type(list) == "table" and list or {}) do
+            if type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
+                out[#out + 1] = format and format(item) or item.name
+            end
+        end
+        return out
+    end
+    local bars = type(build.skillBars) == "table" and build.skillBars or {}
+    local champion = type(build.champion) == "table" and build.champion or {}
+    return {
+        { id = "sets", label = "Sets", names = names(build.sets) },
+        { id = "front", label = "Front bar", names = names(bars.front) },
+        { id = "back", label = "Back bar", names = names(bars.back) },
+        { id = "champion", label = "Champion", names = names(champion.slotted) },
+        { id = "gear", label = "Gear", names = names(build.gear, function(g) return tostring(g.slot or "?") .. ": " .. g.name end) },
+    }
+end
+
+-- What the player changed after the build was exported: { { label, added = {}, removed = {} }, ... }
+function Pages.DiffSinceExport(request)
+    local C = ADDON.Collector
+    local gear, sets = C.CollectGear()
+    local live = BuildNames({ sets = sets, gear = gear, skillBars = C.CollectSkillBars(), champion = C.CollectChampion() })
+    local before = BuildNames(request)
+    local result = {}
+    for i, group in ipairs(before) do
+        local now, was = {}, {}
+        for _, name in ipairs(live[i].names) do now[name] = true end
+        for _, name in ipairs(group.names) do was[name] = true end
+        local entry = { label = group.label, added = {}, removed = {} }
+        for _, name in ipairs(live[i].names) do if not was[name] then entry.added[#entry.added + 1] = name end end
+        for _, name in ipairs(group.names) do if not now[name] then entry.removed[#entry.removed + 1] = name end end
+        if #entry.added > 0 or #entry.removed > 0 then result[#result + 1] = entry end
+    end
+    return result
+end
+
+-- True when a freshly equipped/slotted name is mentioned in the recommendation text.
+local function RecommendationDetected(recommended, diff)
+    local text = zo_strlower(tostring(recommended or ""))
+    for _, entry in ipairs(diff) do
+        for _, name in ipairs(entry.added) do
+            local plain = zo_strlower((name:gsub("^[^:]+: ", "")))
+            if #plain >= 4 and text:find(plain, 1, true) then return true end
+        end
+    end
+    return false
+end
+
 -- Table of stats: before (at analysis time), now (live), after (AI estimate) and the change.
 -- rows = { { label, before, now, after, note? }, ... }
 local function CompareTable(canvas, key, rows)
@@ -975,7 +1028,7 @@ local function CompareTable(canvas, key, rows)
 end
 
 -- One suggestion as "current -> recommended".
-local function ChangeCard(canvas, key, suggestion, done)
+local function ChangeCard(canvas, key, suggestion, done, detected)
     local W = canvas.width
     local card = canvas:Get(key, function(p)
         local c = T.Panel(p)
@@ -1007,8 +1060,8 @@ local function ChangeCard(canvas, key, suggestion, done)
     card.aibaIcon:SetColor(T.Unpack(T.COLORS.gold))
     card.aibaTitle:SetWidth(W - 48 - 120)
     card.aibaTitle:SetText(suggestion.title or "")
-    card.aibaStatus:SetText(done and L("APPLIED") or L("TO DO"))
-    card.aibaStatus:SetColor(T.Unpack(done and T.COLORS.ok or T.COLORS.muted))
+    card.aibaStatus:SetText(done and L("APPLIED") or detected and L("DETECTED IN GAME") or L("TO DO"))
+    card.aibaStatus:SetColor(T.Unpack((done or detected) and T.COLORS.ok or T.COLORS.muted))
 
     local textW = (W - 48 - 24 - 36) / 2
     local y = 12 + math.max(24, card.aibaTitle:GetTextHeight()) + 8
@@ -1073,13 +1126,29 @@ local function RenderCompare(canvas)
             T.FONTS.tiny, T.COLORS.muted)
     end
 
+    local request = ADDON.GetPendingRequest()
+    local diff = request and Pages.DiffSinceExport(request) or {}
+    canvas:Section("cmpSince", L("Changed since the analysis"), L("Compared with the build that was sent to the AI"))
+    if #diff == 0 then
+        canvas:Text("noSince", L("No changes yet - your build is the same as when it was analyzed."), T.FONTS.body, T.COLORS.muted)
+    else
+        local lines = {}
+        for _, entry in ipairs(diff) do
+            lines[#lines + 1] = T.Hex("gold", L(entry.label))
+            for _, name in ipairs(entry.added) do lines[#lines + 1] = T.Hex("ok", "+  " .. name) end
+            for _, name in ipairs(entry.removed) do lines[#lines + 1] = T.Hex("bad", "-  " .. name) end
+        end
+        canvas:Text("sinceList", table.concat(lines, "\n"), T.FONTS.body, T.COLORS.text)
+    end
+
     local doneCount = 0
     for i = 1, #suggestions do
         if ADDON.IsSuggestionDone(requestId, i) then doneCount = doneCount + 1 end
     end
     canvas:Section("cmpChanges", L("Changes: current to recommended"), L("%d of %d suggestions applied", doneCount, #suggestions))
     for index, suggestion in ipairs(suggestions) do
-        ChangeCard(canvas, "chg" .. index, suggestion, ADDON.IsSuggestionDone(requestId, index))
+        ChangeCard(canvas, "chg" .. index, suggestion, ADDON.IsSuggestionDone(requestId, index),
+            RecommendationDetected(suggestion.recommended, diff))
     end
     if #suggestions == 0 then
         canvas:Text("noChanges", L("Nothing to change - the AI found no improvements."), T.FONTS.body, T.COLORS.muted)

@@ -12,7 +12,7 @@ Review your character in game and ask an AI how to improve it for your goal.
 5. Read the results in **AI Advice**:
    - suggestions are color-coded by priority, filterable by category, and can be ticked off as you apply them;
    - each suggestion shows **current → change to** and the reason.
-6. Open **Compare** to see your current build next to the recommended one: a stats table (before, now, and the AI's estimate after the changes, with the difference) and every suggestion as current → recommended with its applied state. The "after" numbers are rough AI estimates, never game values; "before" comes straight from your export.
+6. Open **Compare** to see your current build next to the recommended one: a stats table (before, now, and the AI's estimate after the changes, with the difference) and every suggestion as current → recommended with its applied state. It also lists what you changed in game since the analysis (sets, bar skills, champion stars, gear) and marks suggestions whose recommended item shows up in that list as "detected in game". The "after" numbers are rough AI estimates, never game values; "before" comes straight from your export.
 
 ```
 ┌──────────── ESO client ────────────┐         ┌──────── Companion (Node) ────────┐

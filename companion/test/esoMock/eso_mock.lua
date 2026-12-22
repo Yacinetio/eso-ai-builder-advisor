@@ -361,6 +361,8 @@ local BARS = {
     [HOTBAR_CATEGORY_PRIMARY] = { [3] = { 1001, "Molten Whip" }, [4] = { 1002, "Barbed Trap" }, [5] = { 1003, "Flames of Oblivion" }, [8] = { 1004, "Standard of Might" } },
     [HOTBAR_CATEGORY_BACKUP] = { [3] = { 1005, "Cephaliarch's Flail" }, [6] = { 1006, "Engulfing Flames" }, [8] = { 1007, "Shooting Star" } },
 }
+-- Test hook: swap the skill in a bar slot.
+function __setBarSkill(category, slot, id, name) BARS[category][slot] = { id, name } end
 local CHAMPION = { 2001, 2002, 2003, 2004, 2005, 2006, 2007, 0, 2009, 2010, 2011, 2012 }
 local CP_NAMES = { [2001] = "Steed's Blessing", [2002] = "Treasure Hunter", [2003] = "Gilded Fingers", [2004] = "Liquid Efficiency",
     [2005] = "Deadly Aim", [2006] = "Master-at-Arms", [2007] = "Backstabber", [2009] = "Boundless Vitality",

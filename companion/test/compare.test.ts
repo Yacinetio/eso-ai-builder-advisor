@@ -50,6 +50,26 @@ test("the compare tab explains itself before an analysis exists", () => {
   assert.match(vm.windowText(), /Nothing to compare yet/);
 });
 
+test("the compare tab lists what changed since the build was exported and spots matching suggestions", () => {
+  const vm = new EsoVm();
+  vm.loadAddon();
+  vm.start();
+  vm.run("AIBuildAdvisor.SubmitAnalysis()");
+  vm.run(`AIBuildAdvisor_Response = { requestId = AIBuildAdvisor.sv.request.id, state = "done", generatedAt = 2, summary = "s", warnings = {},
+    suggestions = {
+      { category = "skills", priority = "high", title = "Swap skill", current = "Molten Whip", recommended = "Cinder Storm", reason = "r" },
+      { category = "sets", priority = "low", title = "Other", current = "A", recommended = "Pearlescent Ward", reason = "r" } } }`);
+  let text = vm.open("compare");
+  assert.match(text, /No changes yet/);
+  assert.doesNotMatch(text, /DETECTED IN GAME/);
+
+  vm.run("__setBarSkill(HOTBAR_CATEGORY_PRIMARY, 3, 1099, 'Cinder Storm')");
+  text = vm.open("compare");
+  assert.doesNotMatch(text, /No changes yet/);
+  assert.match(text, /Front bar\n\+ {2}Cinder Storm\n- {2}Molten Whip/);
+  assert.equal((text.match(/DETECTED IN GAME/g) ?? []).length, 1, "only the matching suggestion is detected");
+});
+
 test("the compare tab works without stat estimates", () => {
   const vm = new EsoVm();
   vm.run(`
