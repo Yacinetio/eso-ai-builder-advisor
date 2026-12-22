@@ -205,15 +205,32 @@ function T.SetPanelColors(panel, center, edge)
     if edge then panel:SetEdgeColor(T.Unpack(edge)) end
 end
 
+-- In game, a fully transparent backdrop (sidebar tabs, ghost buttons) never receives the mouse; the
+-- window under it gets the click instead. So every interactive control gets an invisible CT_CONTROL
+-- hit area on top (the pattern the other working addons use for rows), and its mouse handlers live
+-- there. Handlers receive the owner control.
+function T.HitArea(control)
+    if control.aibaHit then return control.aibaHit end
+    local hit = wm:CreateControl(NextName("Hit"), control, CT_CONTROL)
+    hit:SetAnchorFill(control)
+    hit:SetMouseEnabled(true)
+    control.aibaHit = hit
+    return hit
+end
+
+function T.SetMouseHandler(control, event, fn)
+    T.HitArea(control):SetHandler(event, fn and function(_, ...) return fn(control, ...) end)
+end
+
 function T.Tooltip(control, textOrFn)
-    control:SetHandler("OnMouseEnter", function(self)
+    T.SetMouseHandler(control, "OnMouseEnter", function(self)
         local text = type(textOrFn) == "function" and textOrFn() or textOrFn
         if text and text ~= "" then
             InitializeTooltip(InformationTooltip, self, BOTTOM, 0, -6)
             SetTooltipText(InformationTooltip, text)
         end
     end)
-    control:SetHandler("OnMouseExit", function() ClearTooltip(InformationTooltip) end)
+    T.SetMouseHandler(control, "OnMouseExit", function() ClearTooltip(InformationTooltip) end)
 end
 
 -- ---------------------------------------------------------------------------
@@ -238,11 +255,10 @@ end
 function T.Button(parent, text, width, height, style, onClick)
     local button = T.Panel(parent)
     button:SetDimensions(width, height or 34)
-    button:SetMouseEnabled(true)
     button.aibaLabel = T.Label(button, T.FONTS.button)
     button.aibaLabel:SetAnchor(CENTER, button, CENTER, 0, 0)
     button.aibaEnabled = true
-    button:SetHandler("OnMouseEnter", function(self)
+    T.SetMouseHandler(button, "OnMouseEnter", function(self)
         self.aibaHover = true
         ApplyButtonVisual(self)
         if self.aibaTooltip then
@@ -250,12 +266,12 @@ function T.Button(parent, text, width, height, style, onClick)
             SetTooltipText(InformationTooltip, self.aibaTooltip)
         end
     end)
-    button:SetHandler("OnMouseExit", function(self)
+    T.SetMouseHandler(button, "OnMouseExit", function(self)
         self.aibaHover = false
         ApplyButtonVisual(self)
         ClearTooltip(InformationTooltip)
     end)
-    button:SetHandler("OnMouseUp", function(self, mouseButton, upInside)
+    T.SetMouseHandler(button, "OnMouseUp", function(self, mouseButton, upInside)
         if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT and self.aibaEnabled and self.aibaOnClick then
             T.Click()
             self.aibaOnClick(self)
@@ -277,7 +293,6 @@ end
 -- Selectable card/chip: highlighted when selected, hover feedback, click handler.
 function T.Selectable(parent, onClick)
     local panel = T.Panel(parent)
-    panel:SetMouseEnabled(true)
     panel.aibaSelected = false
     local function refresh(self)
         if self.aibaSelected then
@@ -289,9 +304,9 @@ function T.Selectable(parent, onClick)
         end
     end
     panel.aibaRefresh = refresh
-    panel:SetHandler("OnMouseEnter", function(self) self.aibaHover = true; refresh(self) end)
-    panel:SetHandler("OnMouseExit", function(self) self.aibaHover = false; refresh(self) end)
-    panel:SetHandler("OnMouseUp", function(self, mouseButton, upInside)
+    T.SetMouseHandler(panel, "OnMouseEnter", function(self) self.aibaHover = true; refresh(self) end)
+    T.SetMouseHandler(panel, "OnMouseExit", function(self) self.aibaHover = false; refresh(self) end)
+    T.SetMouseHandler(panel, "OnMouseUp", function(self, mouseButton, upInside)
         if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT and self.aibaOnClick then
             T.Click()
             self.aibaOnClick(self)
@@ -311,7 +326,12 @@ end
 function T.EditBox(parent, width, height, multiLine, maxChars)
     local box = T.Panel(parent, T.COLORS.track, T.COLORS.border)
     box:SetDimensions(width, height)
+    -- Clicking the padding focuses the edit (the edit, created after, sits above this hit area).
+    T.SetMouseHandler(box, "OnMouseDown", function(self) self.aibaEdit:TakeFocus() end)
     local edit = wm:CreateControlFromVirtual(NextName("Edit"), box, "ZO_DefaultEditForBackdrop")
+    edit:SetMouseEnabled(true)
+    edit:SetEditEnabled(true)
+    edit:SetHandler("OnEscape", function(self) self:LoseFocus() end)
     edit:SetFont(T.FONTS.body)
     edit:SetColor(T.Unpack(T.COLORS.text))
     edit:SetMaxInputChars(maxChars or 100)

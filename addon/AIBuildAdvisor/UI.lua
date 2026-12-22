@@ -62,7 +62,6 @@ local function CreateHeader(win)
     UI.connectionPill = T.Panel(header, T.COLORS.card, T.COLORS.border)
     UI.connectionPill:SetAnchor(RIGHT, UI.launcherToggle, LEFT, -10, 0)
     UI.connectionPill:SetHeight(32)
-    UI.connectionPill:SetMouseEnabled(true)
     UI.connectionDot = T.Rect(UI.connectionPill, T.COLORS.bad)
     UI.connectionDot:SetDimensions(10, 10)
     UI.connectionDot:SetAnchor(LEFT, UI.connectionPill, LEFT, 12, 0)
@@ -106,7 +105,6 @@ local function CreateNavButton(sidebar, pageId, def, index)
     local button = T.Panel(sidebar, { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
     button:SetDimensions(SIDEBAR_W - 24, 44)
     button:SetAnchor(TOPLEFT, sidebar, TOPLEFT, 12, 12 + (index - 1) * 50)
-    button:SetMouseEnabled(true)
 
     button.stripe = T.Rect(button, T.COLORS.gold)
     button.stripe:SetDimensions(3, 44)
@@ -137,9 +135,9 @@ local function CreateNavButton(sidebar, pageId, def, index)
         self.label:SetColor(T.Unpack(active and T.COLORS.gold or T.COLORS.text))
     end
     button.aibaRefresh = refresh
-    button:SetHandler("OnMouseEnter", function(self) self.hover = true; refresh(self) end)
-    button:SetHandler("OnMouseExit", function(self) self.hover = false; refresh(self) end)
-    button:SetHandler("OnMouseUp", function(_, mouseButton, upInside)
+    T.SetMouseHandler(button, "OnMouseEnter", function(self) self.hover = true; refresh(self) end)
+    T.SetMouseHandler(button, "OnMouseExit", function(self) self.hover = false; refresh(self) end)
+    T.SetMouseHandler(button, "OnMouseUp", function(_, mouseButton, upInside)
         if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT then
             T.Click()
             UI.ShowPage(pageId)
@@ -243,9 +241,10 @@ end
 local function CreateModal(win)
     local overlay = T.Panel(win, T.COLORS.overlay, { 0, 0, 0, 0 })
     overlay:SetAnchorFill(win)
-    overlay:SetMouseEnabled(false) -- only enabled while the dialog is shown
     overlay:SetDrawLevel(50)
     overlay:SetHidden(true)
+    -- The full-window hit area swallows clicks behind the dialog; it is hidden together with it.
+    T.HitArea(overlay)
     UI.modal = overlay
 
     local box = T.Panel(overlay, T.COLORS.header, T.COLORS.gold)
@@ -273,13 +272,11 @@ function UI.Confirm(title, text, confirmLabel, onConfirm)
         UI.HideModal()
         onConfirm()
     end)
-    UI.modal:SetMouseEnabled(true) -- swallow clicks behind the dialog
     UI.modal:SetHidden(false)
 end
 
 function UI.HideModal()
     UI.modal:SetHidden(true)
-    UI.modal:SetMouseEnabled(false)
 end
 
 -- ---------------------------------------------------------------------------

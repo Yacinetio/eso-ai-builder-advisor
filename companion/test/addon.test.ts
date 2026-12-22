@@ -113,14 +113,37 @@ test("the addon uses a raised registered top-level window", () => {
   assert.equal(vm.eval("AIBuildAdvisor.sv.preferences.goal"), "tank");
   vm.click("Analyze my build");
   assert.match(vm.windowText(), /Send your build\?/);
-  assert.equal(vm.eval("tostring(AIBuildAdvisor.UI.modal.mouseEnabled)"), "true", "the shown dialog blocks clicks behind it");
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.UI.modal.aibaHit.mouseEnabled)"), "true", "the dialog blocks clicks behind it");
   vm.run("AIBuildAdvisor.UI.Close()");
   assert.equal(vm.eval("tostring(__controls.AIBA_Window.hidden)"), "true");
   vm.open("advisor");
   assert.doesNotMatch(vm.windowText(), /Send your build\?/, "reopening dismisses a stale confirmation");
-  assert.equal(vm.eval("tostring(AIBuildAdvisor.UI.modal.mouseEnabled)"), "false", "the hidden dialog never takes the mouse");
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.UI.modal.hidden)"), "true", "the hidden dialog never takes the mouse");
   vm.open("character");
   assert.match(vm.windowText(), /Ondrel Ashborn/, "opening a page while visible refreshes it");
+});
+
+test("mouse handlers live on invisible hit areas, never on backdrops", () => {
+  const vm = freshGame();
+  for (const page of ["advisor", "character", "gear", "skills", "champion", "advice", "compare", "builds", "versus", "library"]) {
+    vm.open(page);
+  }
+  const offenders = String(vm.eval(`(function()
+    local bad = {}
+    for name, c in pairs(__controls) do
+      local mouse = c.handlers.OnMouseUp or c.handlers.OnMouseEnter or c.handlers.OnMouseDown
+      local fill = c.anchors[1] and c.anchors[1][1] == "fill"
+      if mouse and c.ctype ~= CT_TOPLEVELCONTROL and not (c.ctype == CT_CONTROL and fill and c.mouseEnabled) then
+        bad[#bad + 1] = name
+      end
+    end
+    table.sort(bad)
+    return table.concat(bad, ",")
+  end)()`));
+  assert.equal(offenders, "");
+  vm.open("advisor");
+  vm.click("Character");
+  assert.match(vm.windowText(), /Ondrel Ashborn/, "sidebar navigation goes through the hit area");
 });
 
 test("/aiba mouse reports the control under the cursor", () => {

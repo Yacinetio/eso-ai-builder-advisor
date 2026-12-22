@@ -179,6 +179,7 @@ function WINDOW_MANAGER:CreateControlFromVirtual(name, parent, template)
 end
 function Control:SetMaxInputChars(count) assertNumber(count, "max chars"); self.maxChars = count end
 function Control:SetMultiLine(multi) self.multiLine = multi and true or false end
+function Control:SetEditEnabled(enabled) self.editEnabled = enabled and true or false end
 function Control:TakeFocus() self.focused = true end
 function Control:LoseFocus() self.focused = false end
 function Control:SelectAll() self.selectedAll = true end
@@ -553,31 +554,44 @@ local function findVisible(text)
     return matches[1]
 end
 
+-- Interactive widgets keep their handlers on an invisible child that fills them (see T.HitArea).
+local function handlerOwner(c, event)
+    if c.handlers[event] then return c end
+    for _, child in ipairs(c.children) do
+        local anchor = child.anchors[1]
+        if anchor and anchor[1] == "fill" and anchor[2] == c and child.handlers[event] then
+            return child
+        end
+    end
+end
+
 -- Clicks the nearest clickable ancestor of the visible label with exactly this text.
 function __click(text)
     local c = findVisible(text)
-    while c and not c.handlers.OnMouseUp and not c.handlers.OnClicked do c = c.parent end
+    while c and not handlerOwner(c, "OnMouseUp") and not handlerOwner(c, "OnClicked") do c = c.parent end
     assert(c, "no clickable ancestor for: " .. text)
-    if c.handlers.OnMouseUp then c.handlers.OnMouseUp(c, MOUSE_BUTTON_INDEX_LEFT, true) else c.handlers.OnClicked(c) end
+    local up = handlerOwner(c, "OnMouseUp")
+    if up then up.handlers.OnMouseUp(up, MOUSE_BUTTON_INDEX_LEFT, true) else c.handlers.OnClicked(c) end
 end
 
 function __hover(text)
     local c = findVisible(text)
-    while c and not c.handlers.OnMouseEnter do c = c.parent end
+    while c and not handlerOwner(c, "OnMouseEnter") do c = c.parent end
     assert(c, "no hoverable ancestor for: " .. text)
-    c.handlers.OnMouseEnter(c)
-    if c.handlers.OnMouseExit then c.handlers.OnMouseExit(c) end
+    local h = handlerOwner(c, "OnMouseEnter")
+    h.handlers.OnMouseEnter(h)
+    if h.handlers.OnMouseExit then h.handlers.OnMouseExit(h) end
 end
 
 -- Clicks the first visible control showing the given texture (e.g. a checkbox).
 function __clickTexture(path)
     local names = {}
     for name, c in pairs(__controls) do
-        if c.texture == path and __isVisible(c) and c.handlers.OnMouseUp then names[#names + 1] = name end
+        if c.texture == path and __isVisible(c) and handlerOwner(c, "OnMouseUp") then names[#names + 1] = name end
     end
     table.sort(names)
     assert(#names > 0, "no visible clickable texture " .. path)
-    local c = __controls[names[1]]
+    local c = handlerOwner(__controls[names[1]], "OnMouseUp")
     c.handlers.OnMouseUp(c, MOUSE_BUTTON_INDEX_LEFT, true)
 end
 
