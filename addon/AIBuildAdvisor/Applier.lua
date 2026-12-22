@@ -63,6 +63,16 @@ local function FindStar(name)
     return nil
 end
 
+-- First champion bar slot (1 Craft, 5 Warfare, 9 Fitness) for the star with this name, or nil if unknown.
+function Applier.StarSlotBase(name)
+    local id, disciplineType = FindStar(name)
+    if not id or disciplineType == nil then return nil end
+    for base, key in pairs({ [1] = "CRAFT", [5] = "COMBAT", [9] = "CONDITIONING" }) do
+        if disciplineType == _G["CHAMPION_DISCIPLINE_TYPE_" .. key] then return base end
+    end
+    return nil
+end
+
 local function DisciplineMatches(slot, disciplineType)
     local constant = _G["CHAMPION_DISCIPLINE_TYPE_" .. SlotDiscipline(slot)]
     return constant == nil or disciplineType == nil or disciplineType == constant

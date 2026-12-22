@@ -37,7 +37,7 @@ Any modern browser works (Edge, Chrome, Firefox). The window scales to fit your 
 | 2 | **AI Advice** | Filter by category, tick suggestions as done, **Hide done**, press **Why?** or **Alternative?**. |
 | 3 | **Compare** | See stats before and after, then **Apply N changes**. Two popups ask for confirmation. Afterwards **Undo last apply** appears. |
 | 4 | **Character**, **Gear & Sets**, **Skills**, **Champion** | Read-only views of the sample character. Skills and Champion change after you apply. |
-| 5 | **Builds** | **Save build**, **Update**, **Delete**, **Equip skills & stars**. **Export** fills the code box, **Export all** exports every build. Paste codes (or a JSON build list) and press **Import builds**. |
+| 5 | **Builds** | **Save build**, **Update**, **Delete**, **Equip skills & stars**. **Export** fills the code box, **Export all** exports every build. Paste codes, a JSON build list, or a build written as text (**Text template**) and press **Import builds**. |
 | 6 | **Build Compare** | Choose build A and build B (or "Current character"). Differences are highlighted in gold, with a difference count. No AI needed. |
 
 Extra controls in the top bar:

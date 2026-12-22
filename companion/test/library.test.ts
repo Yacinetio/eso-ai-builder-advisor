@@ -165,7 +165,7 @@ test("validation reports missing authors and duplicates", () => {
 test("the Library page is empty until the companion publishes builds", () => {
   const vm = newVm();
   const text = vm.open("library");
-  assert.match(text, /The library is empty/);
+  assert.match(text, /The community library is empty/);
   assert.match(text, /aiba library sync/);
 });
 

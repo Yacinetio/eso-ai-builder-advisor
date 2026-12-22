@@ -1441,6 +1441,8 @@ local function BuildSets(build)
     return #names > 0 and table.concat(names, ", ") or L("none")
 end
 
+local CURRENT_ID = "@current"
+
 local function SetBuildsMessage(text, colorName)
     Pages.buildsMessage = { text = text, color = colorName }
     UI().Refresh()
@@ -1558,8 +1560,12 @@ local function RenderBuilds(canvas)
         T.FONTS.tiny, T.COLORS.muted)
 
     canvas:Section("bldShare", L("Import and export"), L("Share builds as text"))
-    canvas:Text("shareHelp", L("Export fills this box with a code you can send to a friend. To import, paste one or several codes (or a JSON build list) here and press Import."),
+    canvas:Text("shareHelp", L("Export fills this box with a code you can send to a friend. To import, paste one or several codes, a JSON build list, or a build written as text (press Text template), then press Import."),
         T.FONTS.body, T.COLORS.muted)
+    if Pages.buildsTemplate then
+        Pages.buildsTemplate = nil
+        codeBox.aibaEdit:SetText(Builds.TEXT_TEMPLATE)
+    end
     canvas:Space(6)
     canvas:Place(codeBox, 0, canvas.y)
     canvas.y = canvas.y + 120
@@ -1570,6 +1576,7 @@ local function RenderBuilds(canvas)
             codeBox.aibaEdit:SetText("")
             local text = #imported == 1 and L("Imported \"%s\".", imported[1].name) or L("Imported %d builds.", #imported)
             if #problems > 0 then text = text .. " " .. L("%d could not be read.", #problems) end
+            Pages.vsA, Pages.vsB = imported[#imported].name, CURRENT_ID
             SetBuildsMessage(text, #problems > 0 and "warn" or "ok")
         else
             SetBuildsMessage(L(problems[1] or "Nothing to import."), "bad")
@@ -1588,17 +1595,24 @@ local function RenderBuilds(canvas)
     local clearButton = canvas:Get("clearBtn", function(p) return T.Button(p, "", 100, 34, "ghost") end)
     T.ConfigureButton(clearButton, L("Clear"), "ghost", function() codeBox.aibaEdit:SetText("") end, true)
     canvas:Place(clearButton, 344, canvas.y)
+    local templateButton = canvas:Get("templateBtn", function(p) return T.Button(p, "", 150, 34, "ghost") end)
+    T.ConfigureButton(templateButton, L("Text template"), "ghost", function()
+        local edit = codeBox.aibaEdit
+        edit:SetText(Builds.TEXT_TEMPLATE)
+        edit:TakeFocus()
+    end, true, L("Fills the box with headings to write or paste a build from a guide, e.g. from eso-hub.com."))
+    canvas:Place(templateButton, 456, canvas.y)
+    canvas.y = canvas.y + 44
     local compareButton = canvas:Get("toVersusBtn", function(p) return T.Button(p, "", 190, 34, "ghost") end)
     T.ConfigureButton(compareButton, L("Compare two builds"), "ghost", function() UI().ShowPage("versus") end, true,
         L("Opens the side-by-side comparison of saved builds."))
-    canvas:Place(compareButton, 456, canvas.y)
+    canvas:Place(compareButton, 0, canvas.y)
     canvas.y = canvas.y + 44
 end
 
 -- ---------------------------------------------------------------------------
 -- Page: Versus (two saved builds side by side, no AI needed)
 -- ---------------------------------------------------------------------------
-local CURRENT_ID = "@current"
 
 local function VersusBuild(id)
     if id == CURRENT_ID then return ADDON.Builds.Snapshot(L("Current character")) end
@@ -1854,11 +1868,40 @@ local function LibraryCard(canvas, index, build)
     canvas.y = canvas.y + height + 8
 end
 
+-- Build guide pages on eso-hub.com. They open in the browser (the game asks first); nothing is downloaded.
+local ESO_HUB = "https://eso-hub.com/en/"
+local ESO_HUB_LINKS = {
+    { label = "All builds", path = "builds" },
+    { label = "Arcanist builds", path = "builds/arcanist" }, { label = "Dragonknight builds", path = "builds/dragonknight" },
+    { label = "Necromancer builds", path = "builds/necromancer" }, { label = "Nightblade builds", path = "builds/nightblade" },
+    { label = "Sorcerer builds", path = "builds/sorcerer" }, { label = "Templar builds", path = "builds/templar" },
+    { label = "Warden builds", path = "builds/warden" }, { label = "Subclassing builds", path = "builds/subclassing" },
+    { label = "One-bar builds", path = "one-bar-builds" },
+}
+
+local function EsoHubLinks(canvas)
+    canvas:Section("libHub", L("Builds on eso-hub.com"), L("Opens in your browser - no AI needed"))
+    local items = {}
+    for _, link in ipairs(ESO_HUB_LINKS) do items[#items + 1] = { label = L(link.label), url = ESO_HUB .. link.path } end
+    ChipRow(canvas, "libHubLink", items, function() return false end, function(item) RequestOpenUnsafeURL(item.url) end)
+    canvas:Text("libHubHelp", L("Found a build you like? Copy its sets, skills and champion stars into the text box on the Builds page (press \"Text template\" there) and import it. Then compare it with your character on Build Compare."),
+        T.FONTS.small, T.COLORS.muted)
+    local toBuilds = canvas:Get("libHubToBuilds", function(p) return T.Button(p, "", 200, 32, "secondary") end)
+    T.ConfigureButton(toBuilds, L("Import a build as text"), "secondary", function()
+        Pages.buildsTemplate = true
+        UI().ShowPage("builds")
+    end, true, L("Opens the Builds page with a template to fill in."))
+    canvas:Space(6)
+    canvas:Place(toBuilds, 0, canvas.y)
+    canvas.y = canvas.y + 44
+end
+
 local function RenderLibrary(canvas)
     local Library = ADDON.Library
     local info = Library.Info()
+    EsoHubLinks(canvas)
     if info.count == 0 then
-        EmptyState(canvas, "libEmpty", T.ICONS.library, L("The library is empty"),
+        EmptyState(canvas, "libEmpty", T.ICONS.library, L("The community library is empty"),
             L("Run \"aiba library sync\" in the companion to download community builds, then type /reloadui. You can also share your own builds from the Builds page."),
             { label = L("Go to Builds"), onClick = function() UI().ShowPage("builds") end })
         return

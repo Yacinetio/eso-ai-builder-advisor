@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- eso-hub.com build pages (by class, subclassing, one-bar) linked from the **Library** page; they open in the browser, nothing is copied.
+- Plain-text build import on the **Builds** page (**Text template**: `Sets:`, `Front bar:`, `Back bar:`, `Warfare:`/`Fitness:`/`Craft:` or `Champion:` …). Imported builds open next to your character on **Build Compare**, no AI needed.
+- Advisor step "What should the AI review?": whole build, gear & sets, skills, champion points, or attributes/mundus/food.
+- Per-suggestion estimated gain (impact plus stat changes) on AI Advice cards.
 - Collector: poisons, armor weights, mythic flag, mundus and food, quickslot consumable, companion, client language, subclass lines.
 - Localization scaffolding (`lang/*.lua`) with a prompt language instruction; gamepad-mode fallback message.
 - LibAddonMenu settings panel (window, launcher, default goal, AI model, font size, high contrast); `/aiba settings`.

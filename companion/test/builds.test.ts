@@ -87,7 +87,7 @@ test("one or several builds can be imported from codes or JSON", () => {
   assert.equal(third.eval(`#(AIBuildAdvisor.Builds.ImportMany(${JSON.stringify(json)}))`), "2");
   assert.equal(third.eval(`#(AIBuildAdvisor.Builds.ImportMany(${JSON.stringify(codes.split("\n")[0]!.slice(6))}))`), "1", "raw JSON build");
 
-  assert.match(third.eval("select(2, AIBuildAdvisor.Builds.ImportMany('nonsense'))[1]") ?? "", /not an AI Build Advisor code/);
+  assert.match(third.eval("select(2, AIBuildAdvisor.Builds.ImportMany('nonsense'))[1]") ?? "", /No sets, skills or champion stars found/);
   const mixed = `${codes.split("\n")[0]!}\nAIBA1:{oops`;
   const fourth = newVm();
   assert.equal(fourth.eval(`#(AIBuildAdvisor.Builds.ImportMany(${JSON.stringify(mixed)}))`), "1");
@@ -117,12 +117,73 @@ test("the Builds page saves, exports, imports and deletes", () => {
 
   setEdit(vm, true, "garbage");
   vm.click("Import builds");
-  assert.match(vm.windowText(), /not an AI Build Advisor code/);
+  assert.match(vm.windowText(), /No sets, skills or champion stars found/);
 
   setEdit(vm, true, code);
   vm.click("Import builds");
   assert.match(vm.windowText(), /Imported "Tank PvE"\./);
   assert.equal(getEdit(vm, true), "", "the box is cleared after a good import");
+});
+
+test("a build written as text (e.g. from eso-hub) is imported and compared without AI", () => {
+  const vm = newVm();
+  const parse = (text: string) => vm.json<Record<string, any>>(`AIBuildAdvisor.Builds.ParseText(${JSON.stringify(text)})`);
+
+  const build = parse([
+    "**Build name:** Stamina Arcanist PvE",
+    "Class: Arcanist",
+    "Role: Damage dealer",
+    "Sets: Pillar of Nirn (5), Kinras's Wrath x5; Slimecraw",
+    "Front bar:",
+    "1. Molten Whip",
+    "• Ash Cloud",
+    "- Barbed Trap",
+    "Back bar: Engulfing Flames, Shooting Star",
+    "Potions:",
+    "Heroism Potion",
+    "Champion:",
+    "Deadly Aim, Boundless Vitality",
+    "Steed's Blessing",
+    "Fitness: Pain's Refuge",
+    "Source:",
+    "https://eso-hub.com/en/builds/example",
+  ].join("\r\n"));
+  assert.equal(build.name, "Stamina Arcanist PvE");
+  assert.equal(build.class, "Arcanist");
+  assert.equal(build.goal, "dps");
+  assert.equal(build.author, "https://eso-hub.com/en/builds/example");
+  assert.deepEqual(build.sets, [
+    { name: "Pillar of Nirn", equipped: 5 }, { name: "Kinras's Wrath", equipped: 5 }, { name: "Slimecraw" },
+  ]);
+  assert.deepEqual(build.skillBars.front, [
+    { slot: 3, name: "Molten Whip" }, { slot: 4, name: "Ash Cloud" }, { slot: 5, name: "Barbed Trap" },
+  ]);
+  assert.deepEqual(build.skillBars.back, [{ slot: 3, name: "Engulfing Flames" }, { slot: 4, name: "Shooting Star" }]);
+  // Explicit trees first, then stars without a tree go to the tree the game reports.
+  assert.deepEqual(build.champion, [
+    { slot: 9, name: "Pain's Refuge" }, { slot: 5, name: "Deadly Aim" }, { slot: 10, name: "Boundless Vitality" }, { slot: 1, name: "Steed's Blessing" },
+  ]);
+  assert.equal(JSON.stringify(build).includes("Heroism"), false, "unknown headings are ignored");
+
+  assert.match(vm.eval("select(2, AIBuildAdvisor.Builds.ParseText('Name: Only a name'))") ?? "", /No sets, skills or champion stars/);
+
+  // Library -> eso-hub links and the text template; Builds -> import -> Build Compare.
+  let text = vm.open("library");
+  assert.match(text, /Builds on eso-hub\.com/i);
+  assert.match(text, /The community library is empty/);
+  vm.click("Sorcerer builds");
+  assert.equal(vm.eval("__log.urls[#__log.urls]"), "https://eso-hub.com/en/builds/sorcerer");
+  vm.click("Import a build as text");
+  assert.match(getEdit(vm, true), /^Name: \nClass: [\s\S]*Front bar: [\s\S]*Warfare: /);
+
+  setEdit(vm, true, "Name: Hub build\nFront bar: Ash Cloud\nWarfare: Master-at-Arms");
+  vm.click("Import builds");
+  assert.match(vm.windowText(), /Imported "Hub build"\./);
+  vm.click("Compare two builds");
+  text = vm.windowText();
+  assert.match(text, /Hub build/);
+  assert.match(text, /Current character/);
+  assert.match(text, /Master-at-Arms/);
 });
 
 test("a saved build can be equipped again through two confirmations", () => {

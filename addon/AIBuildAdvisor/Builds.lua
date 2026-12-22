@@ -413,6 +413,125 @@ function Builds.Decode(code)
     return build
 end
 
+-- ---------------------------------------------------------------------------
+-- Plain-text builds, e.g. copied by hand from a build guide website:
+--   Name: Stamina Arcanist
+--   Sets: Pillar of Nirn, Kinras's Wrath
+--   Front bar: Skill 1, Skill 2, ...
+--   Back bar:
+--   - Skill 1
+--   Champion: Deadly Aim, Fighting Finesse, Boundless Vitality
+-- Headings may hold the values on the same line or on the lines below.
+-- ---------------------------------------------------------------------------
+Builds.TEXT_TEMPLATE = table.concat({
+    "Name: ", "Class: ", "Role: ", "Sets: ", "Front bar: ", "Back bar: ",
+    "Warfare: ", "Fitness: ", "Craft: ", "Mundus: ", "Food: ", "Source: ",
+}, "\n")
+
+local TEXT_KEYS = {
+    name = "name", build = "name", ["build name"] = "name", title = "name",
+    class = "class", role = "goal", goal = "goal",
+    sets = "sets", set = "sets", ["gear sets"] = "sets", gear = "sets",
+    ["front bar"] = "front", front = "front", frontbar = "front", ["bar 1"] = "front", ["main bar"] = "front", ["action bar 1"] = "front",
+    ["back bar"] = "back", back = "back", backbar = "back", ["bar 2"] = "back", ["swap bar"] = "back", ["action bar 2"] = "back",
+    champion = "champion", ["champion points"] = "champion", cp = "champion", stars = "champion", ["champion stars"] = "champion",
+    warfare = "warfare", blue = "warfare", fitness = "fitness", red = "fitness", craft = "craft", green = "craft",
+    mundus = "mundus", ["mundus stone"] = "mundus", food = "food", drink = "food", ["food/drink"] = "food",
+    notes = "notes", note = "notes", description = "notes",
+    source = "author", author = "author", by = "author", url = "author",
+}
+local TREE_BASE = { craft = 1, warfare = 5, fitness = 9 }
+local GOALS = { dps = "dps", damage = "dps", tank = "tank", healer = "healer", heal = "healer", support = "healer" }
+
+local function CleanItem(text)
+    text = text:gsub("\226\128\162", ""):gsub("^[%s%-%*%+>#]+", ""):gsub("^%d+[%.%)]%s+", "")
+    return zo_strtrim(text)
+end
+
+local function SplitItems(text)
+    local items = {}
+    for part in (text .. ","):gmatch("([^,;|]*)[,;|]") do
+        local item = CleanItem(part)
+        if item ~= "" then items[#items + 1] = item end
+    end
+    return items
+end
+
+-- Returns a clean build, or nil and a reason.
+function Builds.ParseText(text)
+    local raw = { gear = {}, sets = {}, skillBars = { front = {}, back = {} }, champion = {} }
+    local section, found = nil, 0
+    local trees, autoStars = { craft = 0, warfare = 0, fitness = 0 }, {}
+
+    local function addStar(tree, name)
+        if trees[tree] >= 4 then return end
+        trees[tree] = trees[tree] + 1
+        raw.champion[#raw.champion + 1] = { slot = TREE_BASE[tree] + trees[tree] - 1, name = name }
+    end
+
+    local function add(key, item)
+        if key == "sets" then
+            local name, count = item:match("^(.-)%s*%((%d+)[^%)]*%)$")
+            if not name then name, count = item:match("^(.-)%s*[xX]%s*(%d+)$") end
+            raw.sets[#raw.sets + 1] = { name = zo_strtrim(name or item), equipped = tonumber(count) }
+        elseif key == "front" or key == "back" then
+            local bar = raw.skillBars[key]
+            if #bar < 6 then bar[#bar + 1] = { slot = #bar + 3, name = item } end
+        elseif TREE_BASE[key] then
+            addStar(key, item)
+        elseif key == "champion" then
+            autoStars[#autoStars + 1] = item
+        else
+            return false
+        end
+        found = found + 1
+        return true
+    end
+
+    for line in (tostring(text or "") .. "\n"):gmatch("([^\r\n]*)\r?\n") do
+        local heading, rest = line:match("^%s*[%*#%-]*%s*([%a][%a%s/%d]-)%s*[:=]%s*(.*)$")
+        if rest and rest:find("^//") then heading = nil end -- a URL, not a heading
+        local key = heading and TEXT_KEYS[zo_strlower(zo_strtrim(heading))]
+        if key then
+            section = key
+            rest = CleanItem(rest)
+            if rest ~= "" then
+                if key == "sets" or key == "front" or key == "back" or key == "champion" or TREE_BASE[key] then
+                    for _, item in ipairs(SplitItems(rest)) do add(key, item) end
+                elseif key == "goal" then
+                    raw.goal = GOALS[zo_strlower(rest:match("%a+") or "")] or rest
+                else
+                    raw[key] = rest
+                end
+            end
+        elseif heading then
+            section = nil -- unknown heading such as "Potions:"; ignore its lines
+        elseif section then
+            local scalar = not (section == "sets" or section == "front" or section == "back" or section == "champion" or TREE_BASE[section])
+            if scalar then
+                local value = CleanItem(line)
+                if value ~= "" and not raw[section] then raw[section] = section == "goal" and (GOALS[zo_strlower(value:match("%a+") or "")] or value) or value end
+            else
+                for _, item in ipairs(SplitItems(line)) do add(section, item) end
+            end
+        end
+    end
+
+    -- Stars listed without a tree go to the tree the game says they belong to.
+    for _, name in ipairs(autoStars) do
+        local base = ADDON.Applier and ADDON.Applier.StarSlotBase(name)
+        local tree = base == 1 and "craft" or base == 9 and "fitness" or "warfare"
+        addStar(tree, name)
+    end
+
+    if found == 0 then return nil, "No sets, skills or champion stars found. Use lines like \"Sets: A, B\"." end
+    raw.name = raw.name or "Imported build"
+    raw.savedAt = GetTimeStamp()
+    local build = Builds.Sanitize(raw)
+    if not build then return nil, "The text has no build in it." end
+    return build
+end
+
 -- Adds a decoded build. Returns the stored build, or nil and a reason.
 function Builds.Import(code)
     local build, reason = Builds.Decode(code)
@@ -448,7 +567,11 @@ function Builds.ImportMany(text)
             starts[#starts + 1] = found
             pos = found + #Builds.CODE_PREFIX
         end
-        if #starts == 0 then return imported, { "This is not an AI Build Advisor code." } end
+        if #starts == 0 then
+            local build, reason = Builds.ParseText(text)
+            if not build then return imported, { reason } end
+            candidates[1] = build
+        end
         for i, startPos in ipairs(starts) do
             local build, reason = Builds.Decode(text:sub(startPos, (starts[i + 1] or (#text + 1)) - 1))
             candidates[#candidates + 1] = build or false
