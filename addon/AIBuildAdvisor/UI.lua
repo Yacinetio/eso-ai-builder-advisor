@@ -55,9 +55,13 @@ local function CreateHeader(win)
     close:SetAnchor(TOPRIGHT, header, TOPRIGHT, -12, 12)
     close:SetHandler("OnClicked", function() UI.Close() end)
 
+    -- Show / hide the floating launcher icon (same as /aiba launcher).
+    UI.launcherToggle = T.Button(header, "", 112, 32, "ghost", function() UI.ToggleLauncher() end)
+    UI.launcherToggle:SetAnchor(RIGHT, header, RIGHT, -56, 0)
+
     -- Connection badge: colored dot + provider text.
     UI.connectionPill = T.Panel(header, T.COLORS.card, T.COLORS.border)
-    UI.connectionPill:SetAnchor(RIGHT, header, RIGHT, -56, 0)
+    UI.connectionPill:SetAnchor(RIGHT, UI.launcherToggle, LEFT, -10, 0)
     UI.connectionPill:SetHeight(32)
     UI.connectionPill:SetMouseEnabled(true)
     UI.connectionDot = T.Rect(UI.connectionPill, T.COLORS.bad)
@@ -326,6 +330,13 @@ local function CreateLauncher()
     end
 end
 
+function UI.ToggleLauncher()
+    local shown = not ADDON.sv.launcher.shown
+    ADDON.sv.launcher.shown = shown
+    UI.RefreshLauncher()
+    UI.Toast(shown and ADDON.L("LAUNCHER_SHOWN") or ADDON.L("LAUNCHER_HIDDEN"), "muted")
+end
+
 function UI.RefreshLauncher()
     if not UI.launcher then return end
     local shown = ADDON.sv.launcher.shown
@@ -333,6 +344,12 @@ function UI.RefreshLauncher()
         UI.launcherFragment:SetHiddenForReason("disabled", not shown)
     else
         UI.launcher:SetHidden(not shown)
+    end
+    if UI.launcherToggle then
+        T.ConfigureButton(UI.launcherToggle, shown and ADDON.L("Icon: shown") or ADDON.L("Icon: hidden"),
+            shown and "ghost" or "secondary", nil, true,
+            shown and ADDON.L("Hide the floating button on the HUD. Open the window with /aiba or your key binding.")
+                or ADDON.L("Show the floating button on the HUD again."))
     end
     local state = ADDON.GetRequestState()
     UI.launcherBadge:SetHidden(not (ADDON.HasUnseenResults() or state == "waiting" or state == "analyzing"))

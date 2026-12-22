@@ -269,6 +269,21 @@ test("strings fall back to English when a language has no translation", () => {
   assert.equal(vm.eval('AIBuildAdvisor.L("CONNECT_URL", "http://x")'), "Open this URL in your browser to connect: http://x");
 });
 
+test("the header toggle shows or hides the launcher icon", () => {
+  const vm = freshGame();
+  const hidden = () => vm.eval("tostring(AIBuildAdvisor.sv.launcher.shown)");
+  assert.equal(hidden(), "true");
+  vm.open("advisor");
+  assert.match(vm.windowText(), /Icon: shown/);
+  vm.click("Icon: shown");
+  assert.equal(hidden(), "false");
+  assert.match(vm.windowText(), /Icon: hidden/);
+  assert.match(vm.windowText(), /Launcher button hidden\./);
+  vm.click("Icon: hidden");
+  assert.equal(hidden(), "true");
+  assert.match(vm.windowText(), /Icon: shown/);
+});
+
 test("gamepad mode shows a notice instead of the keyboard UI", () => {
   const vm = freshGame();
   vm.run("__gamepad = true");

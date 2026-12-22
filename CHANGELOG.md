@@ -22,6 +22,7 @@
 - **Library** page (`/aiba library`) and `aiba library` commands: a shared build database. Builds are JSON with gear, skills, champion stars, attributes, combat stats, mundus and food, never your character name. `aiba library sync` downloads the community catalog (`library/index.json` in this repository, extended by pull requests), `aiba library add` shares your own build, and the page filters by class and adds a build to your saved ones or compares it with your character.
 - Saved builds now keep stats, attributes, mundus, food, author, notes and tags, and Build Compare shows a Stats table when both builds have stats.
 - The side menu fits 10 pages (smaller buttons).
+- The window header has an **Icon: shown / hidden** button that shows or hides the floating launcher icon (also `/aiba launcher` and the settings panel).
 ## 0.1.0
 
 - First MVP: wizard, build export, companion, OpenRouter sign-in, AI advice window.

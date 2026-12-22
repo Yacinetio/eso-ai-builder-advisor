@@ -55,7 +55,7 @@ aiba watch            # keep this running while you play
 In game, enable **AI Build Advisor** in the AddOns menu, then:
 - type `/aiba`,
 - or bind a key under *Controls → AI Build Advisor*,
-- or click the floating launcher button.
+- or click the floating launcher button (hide or show it with the **Icon** button at the top right of the window, or `/aiba launcher`).
 
 ### Companion commands
 
