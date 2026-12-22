@@ -5,7 +5,6 @@ local T = ADDON.Theme
 local UI = {}
 ADDON.UI = UI
 
-local SCENE_NAME = "aibaAdvisorScene"
 local WIDTH, HEIGHT = 980, 700
 local HEADER_H = 76
 local SIDEBAR_W = 220
@@ -357,13 +356,14 @@ function UI.RefreshLauncher()
 end
 
 -- ---------------------------------------------------------------------------
--- Window + scene
+-- Window
 -- ---------------------------------------------------------------------------
 function UI.Init()
     local win = wm:CreateTopLevelWindow("AIBA_Window")
     UI.window = win
     win:SetDimensions(WIDTH, HEIGHT)
-    win:SetDrawTier(DT_MEDIUM)
+    win:SetDrawTier(DT_HIGH)
+    win:SetDrawLayer(DL_OVERLAY)
     win:SetMouseEnabled(true)
     win:SetMovable(true)
     win:SetClampedToScreen(true)
@@ -388,22 +388,7 @@ function UI.Init()
     CreateModal(win)
     CreateLauncher()
 
-    -- A scene gives us the mouse cursor, Esc-to-close and proper hiding of the HUD.
-    if ZO_Scene and SCENE_MANAGER and ZO_SimpleSceneFragment then
-        local scene = ZO_Scene:New(SCENE_NAME, SCENE_MANAGER)
-        if FRAGMENT_GROUP and FRAGMENT_GROUP.MOUSE_DRIVEN_UI_WINDOW then
-            scene:AddFragmentGroup(FRAGMENT_GROUP.MOUSE_DRIVEN_UI_WINDOW)
-        end
-        if MINIMIZE_CHAT_FRAGMENT then
-            scene:AddFragment(MINIMIZE_CHAT_FRAGMENT)
-        end
-        scene:AddFragment(ZO_SimpleSceneFragment:New(win))
-        scene:RegisterCallback("StateChange", function(_, newState)
-            if newState == SCENE_SHOWING then UI.OnShowing() end
-        end)
-        UI.scene = scene
-    end
-
+    SCENE_MANAGER:RegisterTopLevel(win, false)
     UI.ShowPage(ADDON.sv.lastPage or "advisor", true)
 end
 
@@ -422,20 +407,14 @@ function UI.Open(pageId)
         return
     end
     if pageId then UI.ShowPage(pageId, true) end
-    if UI.scene then
-        SCENE_MANAGER:Show(SCENE_NAME)
-    else
-        UI.window:SetHidden(false)
+    if not UI.IsOpen() then
         UI.OnShowing()
+        SCENE_MANAGER:ShowTopLevel(UI.window)
     end
 end
 
 function UI.Close()
-    if UI.scene then
-        SCENE_MANAGER:Hide(SCENE_NAME)
-    else
-        UI.window:SetHidden(true)
-    end
+    SCENE_MANAGER:HideTopLevel(UI.window)
 end
 
 function UI.Toggle()

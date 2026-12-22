@@ -18,6 +18,7 @@ CT_CONTROL, CT_LABEL, CT_TEXTURE, CT_BACKDROP, CT_TOPLEVELCONTROL, CT_BUTTON = 0
 TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP = 0, 1, 2, 0
 ORIENTATION_HORIZONTAL = 0
 DT_LOW, DT_MEDIUM, DT_HIGH = 0, 1, 2
+DL_OVERLAY = 3
 MOUSE_BUTTON_INDEX_LEFT = 1
 SCENE_SHOWING, SCENE_SHOWN, SCENE_HIDING, SCENE_HIDDEN = "showing", "shown", "hiding", "hidden"
 EVENT_ADD_ON_LOADED, EVENT_PLAYER_ACTIVATED = 65536, 131072
@@ -140,6 +141,7 @@ function Control:SetMouseEnabled(enabled) self.mouseEnabled = enabled end
 function Control:SetMovable(movable) self.movable = movable end
 function Control:SetClampedToScreen(clamped) end
 function Control:SetDrawTier(tier) assertNumber(tier, "draw tier"); self.drawTier = tier end
+function Control:SetDrawLayer(layer) assertNumber(layer, "draw layer"); self.drawLayer = layer end
 function Control:SetDrawLevel(level) assertNumber(level, "draw level") end
 function Control:SetHorizontalAlignment(a) assertNumber(a, "alignment") end
 function Control:SetVerticalAlignment(a) assertNumber(a, "alignment") end
@@ -191,6 +193,19 @@ function Scene:AddFragmentGroup(group) assert(type(group) == "table", "invalid f
 function Scene:RegisterCallback(event, fn) self.callbacks[event] = fn end
 
 SCENE_MANAGER = { scenes = {} }
+function SCENE_MANAGER:RegisterTopLevel(control, canSceneHide)
+    assert(getmetatable(control) == Control and control.ctype == CT_TOPLEVELCONTROL, "expected top-level control")
+    control.registeredTopLevel = true
+    control.canSceneHide = canSceneHide
+end
+function SCENE_MANAGER:ShowTopLevel(control)
+    assert(control.registeredTopLevel, "top-level control not registered")
+    control:SetHidden(false)
+end
+function SCENE_MANAGER:HideTopLevel(control)
+    assert(control.registeredTopLevel, "top-level control not registered")
+    control:SetHidden(true)
+end
 ZO_Scene = {}
 function ZO_Scene:New(name, manager)
     local scene = setmetatable({ name = name, fragments = {}, callbacks = {}, shown = false }, Scene)
@@ -218,17 +233,6 @@ end
 
 ZO_SimpleSceneFragment = {}
 function ZO_SimpleSceneFragment:New(control) return { control = control } end
-__chatMinimized = false
-MINIMIZE_CHAT_FRAGMENT = {
-    Show = function(self)
-        self.wasMaximized = not __chatMinimized
-        __chatMinimized = true
-    end,
-    Hide = function(self)
-        if self.wasMaximized then __chatMinimized = false end
-        self.wasMaximized = false
-    end,
-}
 ZO_HUDFadeSceneFragment = {}
 function ZO_HUDFadeSceneFragment:New(control)
     return { control = control, SetHiddenForReason = function(self, reason, hidden) self.control:SetHidden(hidden) end }

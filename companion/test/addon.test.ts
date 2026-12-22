@@ -102,20 +102,23 @@ test("slash commands and keybinding open the right pages", () => {
   assert.equal(vm.eval("__log.urls[1]"), "http://localhost:47823/connect");
 });
 
-test("the addon scene keeps chat out of the way and restores its state on close", () => {
+test("the addon uses a raised registered top-level window", () => {
   const vm = freshGame();
-  assert.equal(vm.eval("__controls.AIBA_Window.drawTier == DT_MEDIUM and 'medium'"), "medium");
+  assert.equal(vm.eval("tostring(__controls.AIBA_Window.registeredTopLevel)"), "true");
+  assert.equal(vm.eval("tostring(__controls.AIBA_Window.canSceneHide)"), "false");
+  assert.equal(vm.eval("tostring(__controls.AIBA_Window.drawTier == DT_HIGH)"), "true");
+  assert.equal(vm.eval("tostring(__controls.AIBA_Window.drawLayer == DL_OVERLAY)"), "true");
   vm.open("advisor");
-  assert.equal(vm.eval("tostring(__chatMinimized)"), "true");
   vm.click("Tank");
   assert.equal(vm.eval("AIBuildAdvisor.sv.preferences.goal"), "tank");
+  vm.click("Analyze my build");
+  assert.match(vm.windowText(), /Send your build\?/);
   vm.run("AIBuildAdvisor.UI.Close()");
-  assert.equal(vm.eval("tostring(__chatMinimized)"), "false");
-
-  vm.run("__chatMinimized = true");
+  assert.equal(vm.eval("tostring(__controls.AIBA_Window.hidden)"), "true");
   vm.open("advisor");
-  vm.run("AIBuildAdvisor.UI.Close()");
-  assert.equal(vm.eval("tostring(__chatMinimized)"), "true", "already minimized chat stays minimized");
+  assert.doesNotMatch(vm.windowText(), /Send your build\?/, "reopening dismisses a stale confirmation");
+  vm.open("character");
+  assert.match(vm.windowText(), /Ondrel Ashborn/, "opening a page while visible refreshes it");
 });
 
 test("full flow: wizard -> SavedVariables -> companion -> in-game results", async () => {
