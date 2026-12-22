@@ -31,11 +31,21 @@ ADDON.CHANGE_LEVELS = {
     { id = "full",     label = "Full rebuild",  level = 3, desc = "Anything goes. Give me the best build for my goal." },
 }
 
+-- Which part of the build the AI reviews.
+ADDON.FOCUS = {
+    { id = "all",      label = "Whole build" },
+    { id = "gear",     label = "Gear & sets" },
+    { id = "skills",   label = "Skills & passives" },
+    { id = "champion", label = "Champion points" },
+    { id = "stats",    label = "Attributes, mundus & food" },
+}
+
 local DEFAULTS = {
     preferences = {
         goal = "dps",
         content = "trial",
         changeLevel = "moderate",
+        focus = "all",
     },
     settings = {
         launcherScale = 100, -- percent

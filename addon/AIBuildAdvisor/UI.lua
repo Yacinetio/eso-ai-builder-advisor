@@ -236,16 +236,22 @@ function UI.Toast(text, colorName)
 end
 
 -- ---------------------------------------------------------------------------
--- Confirmation modal (dims the window)
+-- Confirmation modal: its own top-level window above the main one (a child's draw level only
+-- orders it inside the main window, so in game page content could draw over it).
 -- ---------------------------------------------------------------------------
 local function CreateModal(win)
-    local overlay = T.Panel(win, T.COLORS.overlay, { 0, 0, 0, 0 })
+    local overlay = wm:CreateTopLevelWindow("AIBA_Modal")
+    overlay:SetDrawTier(DT_HIGH)
+    overlay:SetDrawLayer(DL_OVERLAY)
+    overlay:SetDrawLevel(10)
     overlay:SetAnchorFill(win)
-    overlay:SetDrawLevel(50)
     overlay:SetHidden(true)
+    local dim = T.Panel(overlay, T.COLORS.overlay, { 0, 0, 0, 0 })
+    dim:SetAnchorFill(overlay)
     -- The full-window hit area swallows clicks behind the dialog; it is hidden together with it.
     T.HitArea(overlay)
     UI.modal = overlay
+    win:SetHandler("OnHide", function() UI.HideModal() end)
 
     local box = T.Panel(overlay, T.COLORS.header, T.COLORS.gold)
     box:SetDimensions(480, 230)
@@ -417,6 +423,7 @@ function UI.Open(pageId)
 end
 
 function UI.Close()
+    UI.HideModal()
     SCENE_MANAGER:HideTopLevel(UI.window)
 end
 

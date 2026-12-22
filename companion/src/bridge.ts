@@ -25,7 +25,7 @@ export interface FollowUpAnswer extends FollowUpRequest {
 export interface BuildRequest {
   id: string;
   createdAt: number;
-  preferences?: { goal?: string; content?: string; changeLevel?: string };
+  preferences?: { goal?: string; content?: string; changeLevel?: string; focus?: string };
   language?: string;
   /** Model chosen in the addon settings; overrides the companion default. */
   model?: string;

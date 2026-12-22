@@ -413,6 +413,7 @@ function Collector.Collect(preferences)
             goal = prefs.goal,
             content = prefs.content,
             changeLevel = prefs.changeLevel,
+            focus = prefs.focus or "all",
         },
         character = Collector.CollectCharacter(),
         companion = Collector.CollectCompanion(),

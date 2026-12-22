@@ -100,6 +100,27 @@ test("prompt encodes goal and change level but not request metadata", () => {
   const fallback = buildMessages({ ...base, preferences: { changeLevel: "nonsense" } });
   assert.match(fallback[1]!.content, /Goal: DPS/);
   assert.match(fallback[1]!.content, /MODERATE CHANGES/);
+  assert.doesNotMatch(fallback[1]!.content, /Focus:/, "no focus means the whole build");
+  const champion = buildMessages({ ...base, preferences: { focus: "champion" } });
+  assert.match(champion[1]!.content, /CHAMPION POINTS ONLY/);
+  assert.match(champion[0]!.content, /"gains"/);
+});
+
+test("parseAnalysis keeps valid per-suggestion gains and impact", () => {
+  const result = parseAnalysis(JSON.stringify({
+    summary: "s",
+    suggestions: [{
+      title: "t", recommended: "r", reason: "x", impact: " ~5% damage ",
+      gains: [
+        { stat: "weaponDamage", change: "250.4" }, { stat: "weaponDamage", change: 1 }, { stat: "nope", change: 3 },
+        { stat: "maxStamina", change: 0 }, { stat: "maxHealth", change: 5e9 }, { stat: "spellDamage", change: -80 },
+      ],
+    }, { title: "u", recommended: "r", reason: "x", gains: "lots" }],
+  }));
+  assert.equal(result.suggestions[0]!.impact, "~5% damage");
+  assert.deepEqual(result.suggestions[0]!.gains, [{ stat: "weaponDamage", change: 250 }, { stat: "spellDamage", change: -80 }]);
+  assert.equal(result.suggestions[1]!.gains, undefined);
+  assert.equal(result.suggestions[1]!.impact, undefined);
 });
 
 test("PKCE pair and authorization URL follow RFC 7636 / OpenRouter docs", async () => {

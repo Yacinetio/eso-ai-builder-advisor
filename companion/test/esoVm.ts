@@ -68,7 +68,9 @@ export class EsoVm {
   }
 
   windowText(): string {
-    return this.eval("__visibleTexts(__controls.AIBA_Window)") ?? "";
+    return [this.eval("__visibleTexts(__controls.AIBA_Window)"), this.eval("__visibleTexts(__controls.AIBA_Modal)")]
+      .filter((text) => text)
+      .join("\n");
   }
 
   click(text: string): void {

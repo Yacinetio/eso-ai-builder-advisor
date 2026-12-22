@@ -329,13 +329,20 @@ local function RenderAdvisor(canvas)
         function(item) prefs.changeLevel = item.id; UI().Refresh() end,
         DecorateLevel)
 
-    StepHeader(canvas, "s5", 5, L("Analyze"), nil)
+    StepHeader(canvas, "s5", 5, L("What should the AI review?"), L("Analyze everything, or only one part of your build"))
+    ChipRow(canvas, "focus", Localized(ADDON.FOCUS),
+        function(item) return (prefs.focus or "all") == item.id end,
+        function(item) prefs.focus = item.id; UI().Refresh() end)
+
+    StepHeader(canvas, "s6", 6, L("Analyze"), nil)
     local goal = ADDON.FindById(ADDON.GOALS, prefs.goal)
     local content = ADDON.FindById(ADDON.CONTENT, prefs.content)
     local change = ADDON.FindById(ADDON.CHANGE_LEVELS, prefs.changeLevel)
+    local focus = ADDON.FindById(ADDON.FOCUS, prefs.focus or "all")
     InfoCard(canvas, "go", {
         icon = T.ICONS[goal.icon], title = L("%s build for %s", L(goal.label), L(content.label)),
-        body = L("Change level: %s", T.Hex("gold", L(change.label))) .. "\n" .. L("Your gear, sets, skills, passives, champion points, attributes and stats will be sent to the AI."),
+        body = L("Change level: %s", T.Hex("gold", L(change.label))) .. "\n" .. L("Review: %s", T.Hex("gold", L(focus.label))) .. "\n"
+            .. L("Your gear, sets, skills, passives, champion points, attributes and stats will be sent to the AI."),
         center = T.COLORS.cardActive, edge = T.COLORS.gold,
         button = {
             label = L("Analyze my build"), style = "primary",
@@ -771,6 +778,37 @@ local function RenderChampion(canvas)
     canvas.y = canvas.y + maxHeight + 12
 end
 
+local COMPARE_STATS = {
+    { "maxHealth", "Max health" }, { "maxMagicka", "Max magicka" }, { "maxStamina", "Max stamina" },
+    { "weaponDamage", "Weapon damage" }, { "spellDamage", "Spell damage" },
+    { "weaponCritical", "Weapon crit" }, { "spellCritical", "Spell crit" },
+    { "physPenetration", "Phys. penetration" }, { "spellPenetration", "Spell penetration" },
+    { "healthRecovery", "Health recovery" }, { "magickaRecovery", "Magicka recovery" }, { "staminaRecovery", "Stamina recovery" },
+    { "physResistance", "Physical resist" }, { "spellResistance", "Spell resist" }, { "critResistance", "Crit resistance" },
+}
+local STAT_LABEL = {}
+for _, def in ipairs(COMPARE_STATS) do STAT_LABEL[def[1]] = def[2] end
+
+local function SignedNumber(value)
+    return (value > 0 and "+" or value < 0 and "-" or "") .. Number(math.abs(value))
+end
+
+-- "~3% more damage  |  +250 Weapon damage, +1,200 Max stamina" from a suggestion's estimate.
+local function GainText(suggestion)
+    local parts = {}
+    for _, gain in ipairs(type(suggestion.gains) == "table" and suggestion.gains or {}) do
+        local label = type(gain) == "table" and STAT_LABEL[gain.stat]
+        if label and type(gain.change) == "number" and gain.change ~= 0 then
+            parts[#parts + 1] = T.Hex(gain.change > 0 and "ok" or "bad", SignedNumber(gain.change)) .. " " .. L(label)
+        end
+    end
+    local impact = type(suggestion.impact) == "string" and suggestion.impact ~= "" and T.Hex("gold", suggestion.impact) or nil
+    if not impact and #parts == 0 then return nil end
+    local text = impact or ""
+    if #parts > 0 then text = text .. (impact and "\n" or "") .. table.concat(parts, ",  ") end
+    return text
+end
+
 -- ---------------------------------------------------------------------------
 -- Page: AI Advice
 -- ---------------------------------------------------------------------------
@@ -808,6 +846,9 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId, respons
         c.aibaRecTag = T.Label(c, T.FONTS.tiny, T.COLORS.ok)
         c.aibaRecTag:SetText(L("CHANGE TO"))
         c.aibaRec = T.Label(c, T.FONTS.h3, T.COLORS.text)
+        c.aibaGainTag = T.Label(c, T.FONTS.tiny, T.COLORS.gold)
+        c.aibaGainTag:SetText(L("EXPECTED GAIN"))
+        c.aibaGain = T.Label(c, T.FONTS.small, T.COLORS.text)
         c.aibaReason = T.Label(c, T.FONTS.small, T.COLORS.muted)
         c.aibaWhy = T.Button(c, "", 110, 26, "secondary")
         c.aibaAlt = T.Button(c, "", 140, 26, "secondary")
@@ -852,6 +893,8 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId, respons
     end
     Row(card.aibaCurrentTag, card.aibaCurrent, suggestion.current or "", suggestion.current ~= nil and suggestion.current ~= "")
     Row(card.aibaRecTag, card.aibaRec, suggestion.recommended or "", true)
+    local gain = GainText(suggestion)
+    Row(card.aibaGainTag, card.aibaGain, gain and (gain .. "  " .. T.Hex("muted", L("(estimate)"))) or "", gain ~= nil)
 
     card.aibaReason:ClearAnchors()
     card.aibaReason:SetAnchor(TOPLEFT, card, TOPLEFT, textX, y + 2)
@@ -1012,19 +1055,6 @@ end
 -- ---------------------------------------------------------------------------
 -- Page: Compare (current build vs. what the AI recommends)
 -- ---------------------------------------------------------------------------
-local COMPARE_STATS = {
-    { "maxHealth", "Max health" }, { "maxMagicka", "Max magicka" }, { "maxStamina", "Max stamina" },
-    { "weaponDamage", "Weapon damage" }, { "spellDamage", "Spell damage" },
-    { "weaponCritical", "Weapon crit" }, { "spellCritical", "Spell crit" },
-    { "physPenetration", "Phys. penetration" }, { "spellPenetration", "Spell penetration" },
-    { "healthRecovery", "Health recovery" }, { "magickaRecovery", "Magicka recovery" }, { "staminaRecovery", "Stamina recovery" },
-    { "physResistance", "Physical resist" }, { "spellResistance", "Spell resist" }, { "critResistance", "Crit resistance" },
-}
-
-local function SignedNumber(value)
-    return (value > 0 and "+" or value < 0 and "-" or "") .. Number(math.abs(value))
-end
-
 -- Names of the equipped sets, bar skills, champion stars and gear of an export-shaped build.
 local function BuildNames(build)
     local function names(list, format)

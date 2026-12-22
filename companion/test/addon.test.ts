@@ -114,6 +114,8 @@ test("the addon uses a raised registered top-level window", () => {
   vm.click("Analyze my build");
   assert.match(vm.windowText(), /Send your build\?/);
   assert.equal(vm.eval("tostring(AIBuildAdvisor.UI.modal.aibaHit.mouseEnabled)"), "true", "the dialog blocks clicks behind it");
+  assert.equal(vm.eval("tostring(__controls.AIBA_Modal.ctype == CT_TOPLEVELCONTROL and __controls.AIBA_Modal.drawLayer == DL_OVERLAY)"), "true",
+    "the dialog is its own raised window, drawn above the main one");
   vm.run("AIBuildAdvisor.UI.Close()");
   assert.equal(vm.eval("tostring(__controls.AIBA_Window.hidden)"), "true");
   vm.open("advisor");
@@ -169,6 +171,7 @@ test("full flow: wizard -> SavedVariables -> companion -> in-game results", asyn
   vm.click("Tank");
   vm.click("Infinite Archive");
   vm.click("Full rebuild");
+  vm.click("Skills & passives");
   vm.click("Analyze my build");
   assert.match(vm.windowText(), /Send your build\?/);
   vm.click("Send build");
@@ -176,7 +179,7 @@ test("full flow: wizard -> SavedVariables -> companion -> in-game results", asyn
   assert.equal(vm.eval("__log.reloads"), "1");
 
   const request = vm.json<Record<string, any>>("AIBuildAdvisor.sv.request");
-  assert.deepEqual(request.preferences, { goal: "tank", content: "archive", changeLevel: "full" });
+  assert.deepEqual(request.preferences, { goal: "tank", content: "archive", changeLevel: "full", focus: "skills" });
   assert.equal(request.gear.length, 11);
   assert.equal(request.sets.length, 2);
   assert.equal(request.skillBars.front.length, 4);
@@ -204,7 +207,8 @@ test("full flow: wizard -> SavedVariables -> companion -> in-game results", asyn
           summary: "Solid base, but you are built for damage, not tanking.",
           archetype: "Dragonknight \"Tank\" (currently DPS)",
           suggestions: [
-            { category: "champion", priority: "medium", title: "Swap Warfare stars", current: "Deadly Aim", recommended: "Bulwark", reason: "Mitigation." },
+            { category: "champion", priority: "medium", title: "Swap Warfare stars", current: "Deadly Aim", recommended: "Bulwark", reason: "Mitigation.",
+              impact: "~2% less damage, far more mitigation", gains: [{ stat: "weaponDamage", change: -120 }, { stat: "physResistance", change: 1500 }, { stat: "bogus", change: 9 }] },
             { category: "sets", priority: "high", title: "Replace Kinras's Wrath", current: "Kinras's Wrath", recommended: "Pearlescent Ward", reason: "Group survivability.\nCore tank set." },
             { category: "gear", priority: "low", title: "Use heavy armor – Ébène", recommended: "Heavy armor with Sturdy", reason: "Resistances." },
           ],
@@ -224,6 +228,7 @@ test("full flow: wizard -> SavedVariables -> companion -> in-game results", asyn
     assert.match(userMessage, /Goal: TANK/);
     assert.match(userMessage, /Content: archive/);
     assert.match(userMessage, /FULL REBUILD/);
+    assert.match(userMessage, /SKILLS ONLY/);
     assert.match(userMessage, /Pillar of Nirn/);
 
     // 4. Player reloads: the addon reads Status.lua/Response.lua and opens the results.
@@ -242,6 +247,10 @@ test("full flow: wizard -> SavedVariables -> companion -> in-game results", asyn
     // High priority first.
     assert.ok(text.indexOf("Replace Kinras's Wrath") < text.indexOf("Swap Warfare stars"));
     assert.ok(text.indexOf("Swap Warfare stars") < text.indexOf("Use heavy armor"));
+    // Per-suggestion estimated gain.
+    assert.match(text, /EXPECTED GAIN\n~2% less damage, far more mitigation\n-120 Weapon damage, {2}\+1,500 Physical resist {2}\(estimate\)/);
+    assert.doesNotMatch(text, /bogus/i);
+    assert.equal((text.match(/EXPECTED GAIN/g) ?? []).length, 1, "suggestions without an estimate show no gain row");
 
     // Category filter chips.
     vm2.click("Sets  1");

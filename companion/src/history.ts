@@ -8,7 +8,7 @@ export interface HistoryEntry {
   requestId: string;
   createdAt: number;
   character: { name: string; class?: string; level?: number; championPoints?: number };
-  preferences: { goal?: string; content?: string; changeLevel?: string };
+  preferences: { goal?: string; content?: string; changeLevel?: string; focus?: string };
   provider?: string;
   model?: string;
   archetype?: string;

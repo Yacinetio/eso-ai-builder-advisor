@@ -16,6 +16,23 @@ const CHANGE_LEVEL_RULES: Record<string, string> = {
     "FULL REBUILD ALLOWED: propose the best build for the goal, even if it means replacing all sets, weapons, skill bars and subclass choices.",
 };
 
+const FOCUS_RULES: Record<string, string> = {
+  all: "",
+  gear:
+    "Focus: GEAR ONLY. Only suggest changes to gear, sets, traits, enchants, glyphs and poisons (categories gear, sets, traits, enchants). Do not suggest skill, passive or champion point changes.",
+  skills:
+    "Focus: SKILLS ONLY. Only suggest changes to skill bars, morphs, passives, skill lines/subclassing and rotation (categories skills, passives, subclass, rotation). Do not suggest gear or champion point changes.",
+  champion:
+    "Focus: CHAMPION POINTS ONLY. Only suggest changes to slotted champion stars and point distribution (category champion). Do not suggest gear or skill changes.",
+  stats:
+    "Focus: ATTRIBUTES AND BUFFS ONLY. Only suggest changes to attribute points, mundus stone, food and potions (categories attributes, mundus, food).",
+};
+
+/** Instruction limiting the analysis to one part of the build (empty for a full analysis). */
+export function focusInstruction(focus: unknown): string {
+  return FOCUS_RULES[String(focus ?? "all")] ?? "";
+}
+
 const SYSTEM_PROMPT = `You are an expert Elder Scrolls Online (ESO) theorycrafter.
 You receive a JSON export of a player's character (gear, sets, traits, enchants, skill bars, purchased passives and skill lines, champion points, attributes, stats and active buffs) plus their goal.
 The export also contains "armorWeights" (light/medium/heavy piece counts), "consumables" (mundus stone, food, quickslotted potion; a missing entry means none was detected), an optional "companion" and item flags such as "mythic". Poison items use the "poison" and "backupPoison" slots. A skill line with "subclass": true is a class line from a different class than the character (subclassing).
@@ -28,6 +45,7 @@ Rules:
 - The game is updated frequently. If a recommendation may be affected by recent balance changes you are not sure about, say so in "warnings".
 - Do not invent stats. If data is missing, mention it in "warnings".
 - "statChanges" values are estimates of the same stats as in the export's "stats" (same numbers and scale), computed from the current value plus the effect of your suggestions. Only include a stat when you can justify the change; the player sees them labelled as estimates.
+- For each suggestion, "gains" estimates how much that change alone moves the exported stats (same scale, signed), and "impact" summarizes the effect in a few words. For champion points and passives use their real values at the player's rank when you know them. Omit both when you cannot justify a number.
 - "actions" lists only the skill-bar and champion-bar changes from your suggestions that the addon can apply with one click. Use the exact skill/star names and the "slot" numbers of the export (skill slots 3-8 where 8 is the ultimate, champion slots 1-12). Only include skills the player has already purchased and champion stars that already have points; never invent names. Omit "actions" if there is no such change.
 - Keep each text field short (max ~300 characters); the result is shown in a small in-game window.
 - Return at most ${MAX_SUGGESTIONS} suggestions, most impactful first.
@@ -43,7 +61,11 @@ Respond with ONLY a JSON object, no markdown, matching:
       "title": string,
       "current": string,        // what the player has now (optional)
       "recommended": string,    // what to change it to
-      "reason": string          // why it helps the goal
+      "reason": string,         // why it helps the goal
+      "impact": string,         // optional, short estimate of the overall effect, e.g. "~3% more damage"
+      "gains": [                // optional estimated stat changes from THIS suggestion alone
+        { "stat": one of ${JSON.stringify(STAT_KEYS)}, "change": number /* e.g. 250 or -1200 */ }
+      ]
     }
   ],
   "statChanges": [              // optional rough estimate of the stats AFTER applying all suggestions; omit stats you cannot estimate
@@ -113,6 +135,7 @@ export function buildMessages(request: BuildRequest): ChatMessage[] {
     `Goal: ${String(prefs.goal ?? "dps").toUpperCase()}`,
     `Content: ${String(prefs.content ?? "any")}`,
     `Change level: ${CHANGE_LEVEL_RULES[changeLevel] ?? CHANGE_LEVEL_RULES.moderate}`,
+    focusInstruction(prefs.focus),
     languageInstruction(request.language),
   ]
     .filter(Boolean)

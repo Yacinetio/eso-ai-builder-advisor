@@ -7,6 +7,12 @@ export type Category = (typeof CATEGORIES)[number];
 export const PRIORITIES = ["high", "medium", "low"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
+export interface StatGain {
+  stat: StatKey;
+  /** Estimated change of the stat (same scale as the export's stats), e.g. +250 or -1200. */
+  change: number;
+}
+
 export interface Suggestion {
   category: Category;
   priority: Priority;
@@ -14,6 +20,10 @@ export interface Suggestion {
   current?: string;
   recommended: string;
   reason: string;
+  /** Short estimate of the overall effect, e.g. "~3% more damage". */
+  impact?: string;
+  /** Estimated stat changes from this suggestion alone. */
+  gains?: StatGain[];
 }
 
 /** Keys of the stats the addon exports (`request.stats`); the only ones a comparison can use. */
@@ -95,6 +105,8 @@ export function parseAnalysis(raw: string): Analysis {
     const category = String(s.category ?? "other").toLowerCase();
     const priority = String(s.priority ?? "medium").toLowerCase();
     const current = text(s.current, `suggestions[${idx}].current`, false);
+    const impact = typeof s.impact === "string" ? s.impact.trim().slice(0, MAX_NOTE) : "";
+    const gains = parseGains(s.gains);
     return {
       category: (CATEGORIES as readonly string[]).includes(category) ? (category as Category) : "other",
       priority: (PRIORITIES as readonly string[]).includes(priority) ? (priority as Priority) : "medium",
@@ -102,6 +114,8 @@ export function parseAnalysis(raw: string): Analysis {
       ...(current ? { current } : {}),
       recommended: text(s.recommended, `suggestions[${idx}].recommended`, true)!,
       reason: text(s.reason, `suggestions[${idx}].reason`, true)!,
+      ...(impact ? { impact } : {}),
+      ...(gains.length ? { gains } : {}),
     };
   });
 
@@ -154,6 +168,27 @@ function parseActions(value: unknown): ApplyAction[] {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(action);
+  }
+  return out;
+}
+
+export const MAX_GAINS = 4;
+
+/** Lenient: per-suggestion gains are optional; unknown stats, zero or absurd values are dropped. */
+function parseGains(value: unknown): StatGain[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: StatGain[] = [];
+  for (const entry of value) {
+    if (out.length >= MAX_GAINS) break;
+    if (typeof entry !== "object" || entry === null) continue;
+    const e = entry as Record<string, unknown>;
+    const stat = String(e.stat ?? "");
+    const change = typeof e.change === "string" ? Number(e.change) : e.change;
+    if (!(STAT_KEYS as readonly string[]).includes(stat) || seen.has(stat)) continue;
+    if (typeof change !== "number" || !Number.isFinite(change) || change === 0 || Math.abs(change) > 1_000_000) continue;
+    seen.add(stat);
+    out.push({ stat: stat as StatKey, change: Math.round(change) });
   }
   return out;
 }
