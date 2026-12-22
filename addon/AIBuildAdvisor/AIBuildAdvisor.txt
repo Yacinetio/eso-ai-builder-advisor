@@ -17,6 +17,8 @@ lang/$(language).lua
 
 AIBuildAdvisor.lua
 Collector.lua
+Applier.lua
+Builds.lua
 Theme.lua
 Settings.lua
 Pages.lua

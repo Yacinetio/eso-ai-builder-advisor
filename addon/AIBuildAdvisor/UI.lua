@@ -249,6 +249,7 @@ local function CreateModal(win)
     box:SetDimensions(480, 230)
     box:SetAnchor(CENTER, overlay, CENTER, 0, 0)
 
+    UI.modalBox = box
     UI.modalTitle = T.Label(box, T.FONTS.h1, T.COLORS.gold)
     UI.modalTitle:SetAnchor(TOPLEFT, box, TOPLEFT, 24, 20)
     UI.modalText = T.Label(box, T.FONTS.body, T.COLORS.text)
@@ -264,6 +265,7 @@ end
 function UI.Confirm(title, text, confirmLabel, onConfirm)
     UI.modalTitle:SetText(title)
     UI.modalText:SetText(text)
+    UI.modalBox:SetDimensions(480, math.min(560, math.max(230, 130 + UI.modalText:GetTextHeight())))
     T.ConfigureButton(UI.modalConfirm, confirmLabel, "primary", function()
         UI.modal:SetHidden(true)
         onConfirm()

@@ -68,6 +68,8 @@ Goal: get the full loop working end-to-end on PC.
 ## Phase 4 — Build management (v0.7) 💡
 
 - 🚧 Build history: the companion records every full analysis per character (`history/<name>.json`, newest 50) and `aiba history <name>` shows what changed between analyses (sets, gear, bars, champion stars). Still to do: an in-game history view and tracking the applied checklist across analyses.
+- ✅ Saved builds: the **Builds** page (`/aiba builds`) saves, updates, deletes, equips (skills and champion stars, double confirmation, undo) and exports/imports builds as `AIBA1:` codes, one or many.
+- ✅ Build Compare page (`/aiba versus`): any two saved, imported or current builds side by side (gear, sets, bars, champion), no AI needed.
 - 🚧 Side-by-side comparison. Done: the **Compare** tab (`/aiba compare`) with a stats table (before at analysis time, now, AI-estimated after, change in value and %) every suggestion as current → recommended with its applied state, and a live "changed since the analysis" diff (sets, bar skills, champion, gear) that flags suggestions already done in game. The companion fills "before" from the export and drops unknown stats; "after" is an AI estimate and is labelled as one. Still to do: a visual bar-by-bar and gear diff with icons, and a knowledge-base computed (not estimated) stat preview.
 - 💡 Integration with Armory / Wizard's Wardrobe / Dressing Room style loadouts:
   - export the recommended setup;

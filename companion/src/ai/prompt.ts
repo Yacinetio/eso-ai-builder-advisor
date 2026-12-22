@@ -28,6 +28,7 @@ Rules:
 - The game is updated frequently. If a recommendation may be affected by recent balance changes you are not sure about, say so in "warnings".
 - Do not invent stats. If data is missing, mention it in "warnings".
 - "statChanges" values are estimates of the same stats as in the export's "stats" (same numbers and scale), computed from the current value plus the effect of your suggestions. Only include a stat when you can justify the change; the player sees them labelled as estimates.
+- "actions" lists only the skill-bar and champion-bar changes from your suggestions that the addon can apply with one click. Use the exact skill/star names and the "slot" numbers of the export (skill slots 3-8 where 8 is the ultimate, champion slots 1-12). Only include skills the player has already purchased and champion stars that already have points; never invent names. Omit "actions" if there is no such change.
 - Keep each text field short (max ~300 characters); the result is shown in a small in-game window.
 - Return at most ${MAX_SUGGESTIONS} suggestions, most impactful first.
 
@@ -47,6 +48,10 @@ Respond with ONLY a JSON object, no markdown, matching:
   ],
   "statChanges": [              // optional rough estimate of the stats AFTER applying all suggestions; omit stats you cannot estimate
     { "stat": one of ${JSON.stringify(STAT_KEYS)}, "expected": number, "note": string /* optional, short */ }
+  ],
+  "actions": [                  // optional one-click changes
+    { "type": "slotSkill", "bar": "front" | "back", "slot": 3-8, "name": string }
+    | { "type": "slotChampion", "slot": 1-12, "name": string }
   ],
   "warnings": string[]
 }`;

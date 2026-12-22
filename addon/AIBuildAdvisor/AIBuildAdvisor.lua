@@ -257,6 +257,10 @@ local function HandleSlashCommand(args)
         ADDON.UI.Open("advice")
     elseif command == "compare" then
         ADDON.UI.Open("compare")
+    elseif command == "builds" then
+        ADDON.UI.Open("builds")
+    elseif command == "versus" then
+        ADDON.UI.Open("versus")
     elseif command == "connect" then
         ADDON.ConnectAI()
     elseif command == "analyze" then

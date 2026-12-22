@@ -15,6 +15,10 @@
 - A model override set in the addon (`settings.model`).
 - **Compare** tab (`/aiba compare`): stats before / now / estimated after with the difference, and every suggestion as current → recommended. The AI returns optional `statChanges`; the companion validates them and adds the real "before" values from the export.
 - Compare tab: "changed since the analysis" list (live build vs the exported one) and "detected in game" marks on suggestions.
+- Gear page: weight (light/medium/heavy), type, trait, enchantment with charges, armor rating / weapon power, condition, level, crafted flag, and set bonus lines with progress.
+- Apply to your character: the AI can return optional `actions` (skill bar and champion star changes). The Compare tab applies them after two confirmations, refuses in combat, and offers "Undo last apply". Does not spend points or equip gear.
+- **Builds** page (`/aiba builds`): save up to 12 builds, equip skills and stars again, update, delete, and export or import them as `AIBA1:` text codes (one or many, or a JSON list; validated and size-limited).
+- **Build Compare** page (`/aiba versus`): two saved, imported or current builds side by side (gear, sets, bars, champion) with differences highlighted. Works without any AI.
 
 ## 0.1.0
 

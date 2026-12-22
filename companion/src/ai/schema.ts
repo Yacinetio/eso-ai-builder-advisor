@@ -32,11 +32,22 @@ export interface StatChange {
   note?: string;
 }
 
+/** One change the addon can apply to the character after the player confirms it. Slot numbers match the export. */
+export interface ApplyAction {
+  type: "slotSkill" | "slotChampion";
+  /** Skill bar for `slotSkill`. */
+  bar?: "front" | "back";
+  /** Skill slot 3-8 (8 = ultimate) or champion slot 1-12. */
+  slot: number;
+  name: string;
+}
+
 export interface Analysis {
   summary: string;
   archetype?: string;
   suggestions: Suggestion[];
   statChanges?: StatChange[];
+  actions?: ApplyAction[];
   warnings: string[];
 }
 
@@ -103,13 +114,48 @@ export function parseAnalysis(raw: string): Analysis {
 
   const archetype = text(obj.archetype, "archetype", false);
   const statChanges = parseStatChanges(obj.statChanges);
+  const actions = parseActions(obj.actions);
   return {
     summary: text(obj.summary, "summary", true)!,
     ...(archetype ? { archetype } : {}),
     suggestions,
     ...(statChanges.length ? { statChanges } : {}),
+    ...(actions.length ? { actions } : {}),
     warnings,
   };
+}
+
+export const MAX_ACTIONS = 24;
+
+/** Lenient: actions are optional, and anything the addon could not apply safely is dropped. */
+function parseActions(value: unknown): ApplyAction[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: ApplyAction[] = [];
+  for (const entry of value) {
+    if (out.length >= MAX_ACTIONS) break;
+    if (typeof entry !== "object" || entry === null) continue;
+    const e = entry as Record<string, unknown>;
+    const slot = typeof e.slot === "string" ? Number(e.slot) : e.slot;
+    const name = typeof e.name === "string" ? e.name.trim().slice(0, 100) : "";
+    if (!name || typeof slot !== "number" || !Number.isInteger(slot)) continue;
+    let action: ApplyAction;
+    if (e.type === "slotSkill") {
+      const bar = String(e.bar ?? "").toLowerCase();
+      if ((bar !== "front" && bar !== "back") || slot < 3 || slot > 8) continue;
+      action = { type: "slotSkill", bar, slot, name };
+    } else if (e.type === "slotChampion") {
+      if (slot < 1 || slot > 12) continue;
+      action = { type: "slotChampion", slot, name };
+    } else {
+      continue;
+    }
+    const key = `${action.type}:${action.bar ?? ""}:${action.slot}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(action);
+  }
+  return out;
 }
 
 /** Lenient: the estimate is optional, so malformed or unknown entries are dropped instead of failing the analysis. */

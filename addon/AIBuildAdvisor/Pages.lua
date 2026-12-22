@@ -5,7 +5,7 @@ local T = ADDON.Theme
 local Pages = {}
 ADDON.Pages = Pages
 
-Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare" }
+Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare", "builds", "versus" }
 Pages.filter = "all"
 Pages.hideDone = false
 
@@ -431,15 +431,194 @@ end
 -- ---------------------------------------------------------------------------
 -- Page: Gear & sets
 -- ---------------------------------------------------------------------------
-local function RenderGear(canvas)
-    local gear, sets = ADDON.Collector.CollectGear(true)
+local NO_GEAR_DETAILS = { poison = true, backupPoison = true }
+local JEWELRY_SLOTS = { neck = true, ring1 = true, ring2 = true }
+
+local function GearTypeText(item)
+    if item.armorType then return item.armorType end
+    if item.weaponType then return item.weaponType end
+    if JEWELRY_SLOTS[item.slot] then return L("Jewelry") end
+    if NO_GEAR_DETAILS[item.slot] then return L("Poison") end
+    return "-"
+end
+
+local function GearStatText(item)
+    if type(item.armorRating) == "number" and item.armorRating > 0 then return L("Armor %s", Number(item.armorRating)) end
+    if type(item.weaponPower) == "number" and item.weaponPower > 0 then return L("Damage %s", Number(item.weaponPower)) end
+    return "-"
+end
+
+local function GearMetaText(item)
+    local parts = {}
+    if type(item.requiredCP) == "number" and item.requiredCP > 0 then parts[#parts + 1] = "CP " .. item.requiredCP
+    elseif type(item.level) == "number" then parts[#parts + 1] = L("Lv %d", item.level) end
+    if type(item.condition) == "number" then parts[#parts + 1] = string.format("%d%%", item.condition) end
+    if item.crafted then parts[#parts + 1] = L("Crafted") end
+    return table.concat(parts, "  -  ")
+end
+
+local function EnchantDetailText(item)
+    local text = item.enchantDescription or ""
+    if type(item.enchantMaxCharges) == "number" and item.enchantMaxCharges > 0 then
+        text = string.format("%s (%s %d/%d)", text, L("charges"), item.enchantCharges or 0, item.enchantMaxCharges)
+    end
+    return text
+end
+
+-- Row layout of the equipped-items table (x offset, width), measured inside the row.
+local GEAR_COLUMNS = {
+    name = { 58, 206 }, type = { 272, 86 }, trait = { 366, 112 }, enchant = { 486, 128 }, stats = { 622, 60 },
+}
+
+local function GearSummary(canvas, gear, sets, weights)
     local W = canvas.width
+    local tileW, gap = (W - 30) / 4, 10
+    local weightParts = {}
+    for _, key in ipairs({ "heavy", "medium", "light" }) do
+        if (weights[key] or 0) > 0 then weightParts[#weightParts + 1] = string.format("%d %s", weights[key], L(key == "heavy" and "Heavy" or key == "medium" and "Medium" or "Light")) end
+    end
+    local armor, missing = 0, 0
+    for _, item in ipairs(gear) do
+        if type(item.armorRating) == "number" then armor = armor + item.armorRating end
+        if not NO_GEAR_DETAILS[item.slot] and (not item.trait or not item.enchant) then missing = missing + 1 end
+    end
+    local tiles = {
+        { L("Armor weight"), #weightParts > 0 and table.concat(weightParts, " / ") or "-", T.COLORS.text },
+        { L("Sets"), tostring(#sets), T.COLORS.text },
+        { L("Armor rating"), Number(armor), T.COLORS.text },
+        { L("Missing trait or enchant"), tostring(missing), missing > 0 and T.COLORS.warn or T.COLORS.ok },
+    }
+    for i, tile in ipairs(tiles) do
+        local card = canvas:Get("sum" .. i, function(p)
+            local c = T.Panel(p)
+            c.aibaTitle = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
+            c.aibaTitle:SetAnchor(TOPLEFT, c, TOPLEFT, 12, 8)
+            c.aibaValue = T.Label(c, T.FONTS.h3)
+            c.aibaValue:SetAnchor(TOPLEFT, c, TOPLEFT, 12, 28)
+            return c
+        end)
+        card:SetDimensions(tileW, 58)
+        canvas:Place(card, (i - 1) * (tileW + gap), canvas.y)
+        card.aibaTitle:SetText(zo_strupper(tile[1]))
+        card.aibaTitle:SetWidth(tileW - 20)
+        card.aibaValue:SetText(tile[2])
+        card.aibaValue:SetWidth(tileW - 20)
+        card.aibaValue:SetColor(T.Unpack(tile[3]))
+    end
+    canvas.y = canvas.y + 68
+end
+
+local function GearHeader(canvas)
+    local head = canvas:Get("gearHead", function(p)
+        local c = T.Container(p)
+        c:SetDimensions(canvas.width, 20)
+        c.aibaCells = {}
+        for id, col in pairs(GEAR_COLUMNS) do
+            local label = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
+            label:SetAnchor(TOPLEFT, c, TOPLEFT, col[1], 0)
+            c.aibaCells[id] = label
+        end
+        return c
+    end)
+    local titles = { name = "ITEM", type = "TYPE", trait = "TRAIT", enchant = "ENCHANT", stats = "STATS" }
+    for id, label in pairs(head.aibaCells) do label:SetText(L(titles[id])) end
+    canvas:Place(head, 0, canvas.y)
+    canvas.y = canvas.y + 22
+end
+
+local function GearRow(canvas, index, item)
+    local W = canvas.width
+    local row = canvas:Get("item" .. index, function(p)
+        local c = T.Panel(p)
+        c:SetMouseEnabled(true)
+        c.aibaFrame = T.Panel(c, T.COLORS.dark, T.COLORS.border)
+        c.aibaFrame:SetDimensions(42, 42)
+        c.aibaFrame:SetAnchor(LEFT, c, LEFT, 8, 0)
+        c.aibaIcon = T.Texture(c.aibaFrame, nil, 38)
+        c.aibaIcon:SetAnchor(CENTER, c.aibaFrame, CENTER, 0, 0)
+        c.aibaCells = {}
+        for id, col in pairs(GEAR_COLUMNS) do
+            local top = T.Label(c, id == "name" and T.FONTS.h3 or T.FONTS.small)
+            top:SetAnchor(TOPLEFT, c, TOPLEFT, col[1], 8)
+            top:SetWidth(col[2])
+            top:SetMaxLineCount(1)
+            local bottom = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
+            bottom:SetAnchor(TOPLEFT, c, TOPLEFT, col[1], 31)
+            bottom:SetWidth(col[2])
+            bottom:SetMaxLineCount(1)
+            c.aibaCells[id] = { top = top, bottom = bottom }
+        end
+        c.aibaCells.stats.top:SetHorizontalAlignment(TEXT_ALIGN_RIGHT)
+        c.aibaCells.stats.bottom:SetHorizontalAlignment(TEXT_ALIGN_RIGHT)
+        c:SetHandler("OnMouseEnter", function(self)
+            self:SetCenterColor(T.Unpack(T.COLORS.cardHover))
+            if self.aibaLink then
+                InitializeTooltip(ItemTooltip, self, RIGHT, -8, 0, LEFT)
+                ItemTooltip:SetLink(self.aibaLink)
+            end
+        end)
+        c:SetHandler("OnMouseExit", function(self)
+            self:SetCenterColor(T.Unpack(T.COLORS.card))
+            ClearTooltip(ItemTooltip)
+        end)
+        return c
+    end)
+    row:SetDimensions(W, 54)
+    canvas:Place(row, 0, canvas.y)
+    canvas.y = canvas.y + 58
+
+    local quality = QualityColor(item.qualityId)
+    local cells = row.aibaCells
+    local needsDetails = not NO_GEAR_DETAILS[item.slot]
+    row.aibaLink = item.link
+    row.aibaFrame:SetEdgeColor(T.Unpack(quality))
+    row.aibaIcon:SetTexture(item.icon or T.ICONS.empty)
+
+    cells.name.top:SetText(item.name or "?")
+    cells.name.top:SetColor(T.Unpack(quality))
+    cells.name.bottom:SetText(item.set and T.Hex("gold", item.set) or L("No set"))
+
+    cells.type.top:SetText(GearTypeText(item))
+    cells.type.bottom:SetText(L(ADDON.Collector.SLOT_LABELS[item.slot] or item.slot))
+
+    if item.trait then
+        cells.trait.top:SetText(item.trait)
+        cells.trait.top:SetColor(T.Unpack(T.COLORS.text))
+    else
+        cells.trait.top:SetText(needsDetails and L("No trait") or "-")
+        cells.trait.top:SetColor(T.Unpack(needsDetails and T.COLORS.warn or T.COLORS.muted))
+    end
+    cells.trait.bottom:SetText(item.traitDescription or "")
+
+    if item.enchant then
+        cells.enchant.top:SetText(item.enchant)
+        cells.enchant.top:SetColor(T.Unpack(T.COLORS.text))
+    else
+        cells.enchant.top:SetText(needsDetails and L("No enchant") or "-")
+        cells.enchant.top:SetColor(T.Unpack(needsDetails and T.COLORS.warn or T.COLORS.muted))
+    end
+    cells.enchant.bottom:SetText(EnchantDetailText(item))
+
+    cells.stats.top:SetText(GearStatText(item))
+    cells.stats.bottom:SetText(GearMetaText(item))
+end
+
+local function RenderGear(canvas)
+    local gear, sets, weights = ADDON.Collector.CollectGear(true)
+
+    GearSummary(canvas, gear, sets, weights)
+
+    canvas:Section("gear", L("Equipped items"), L("Hover an item for its full tooltip"))
+    if #gear == 0 then canvas:Text("noGear", L("Nothing equipped."), T.FONTS.body, T.COLORS.muted) end
+    if #gear > 0 then GearHeader(canvas) end
+    for i, item in ipairs(gear) do GearRow(canvas, i, item) end
 
     canvas:Section("sets", L("Sets"), L("%d equipped", #sets))
     if #sets == 0 then
         canvas:Text("noSets", L("No set items equipped."), T.FONTS.body, T.COLORS.muted)
         canvas:Space(12)
     end
+    local W = canvas.width
     for i, set in ipairs(sets) do
         local row = canvas:Get("set" .. i, function(p)
             local c = T.Panel(p)
@@ -459,61 +638,19 @@ local function RenderGear(canvas)
         T.SetProgress(row.aibaBar, equipped / math.max(1, max), complete and T.COLORS.ok or T.COLORS.warn,
             string.format("%d / %d", equipped, max))
         T.SetPill(row.aibaPill, complete and L("Complete") or L("Partial"), complete and T.COLORS.ok or T.COLORS.warn)
-        canvas.y = canvas.y + 50
-    end
+        canvas.y = canvas.y + 48
 
-    canvas:Section("gear", L("Equipped items"), L("Hover an item for its tooltip"))
-    local colW = (W - 12) / 2
-    local cardH = 78
-    for i, item in ipairs(gear) do
-        local card = canvas:Get("item" .. i, function(p)
-            local c = T.Panel(p)
-            c:SetMouseEnabled(true)
-            c.aibaFrame = T.Panel(c, T.COLORS.dark, T.COLORS.border)
-            c.aibaFrame:SetDimensions(54, 54)
-            c.aibaFrame:SetAnchor(LEFT, c, LEFT, 12, 0)
-            c.aibaIcon = T.Texture(c.aibaFrame, nil, 48)
-            c.aibaIcon:SetAnchor(CENTER, c.aibaFrame, CENTER, 0, 0)
-            c.aibaSlot = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
-            c.aibaSlot:SetAnchor(TOPLEFT, c, TOPLEFT, 80, 10)
-            c.aibaName = T.Label(c, T.FONTS.h3)
-            c.aibaName:SetAnchor(TOPLEFT, c.aibaSlot, BOTTOMLEFT, 0, 1)
-            c.aibaName:SetMaxLineCount(1)
-            c.aibaDetail = T.Label(c, T.FONTS.tiny, T.COLORS.muted)
-            c.aibaDetail:SetAnchor(TOPLEFT, c.aibaName, BOTTOMLEFT, 0, 2)
-            c.aibaDetail:SetMaxLineCount(1)
-            c:SetHandler("OnMouseEnter", function(self)
-                self:SetCenterColor(T.Unpack(T.COLORS.cardHover))
-                if self.aibaLink then
-                    InitializeTooltip(ItemTooltip, self, RIGHT, -8, 0, LEFT)
-                    ItemTooltip:SetLink(self.aibaLink)
-                end
-            end)
-            c:SetHandler("OnMouseExit", function(self)
-                self:SetCenterColor(T.Unpack(T.COLORS.card))
-                ClearTooltip(ItemTooltip)
-            end)
-            return c
-        end)
-        local col = (i - 1) % 2
-        local row = math.floor((i - 1) / 2)
-        card:SetDimensions(colW, cardH)
-        canvas:Place(card, col * (colW + 12), canvas.y + row * (cardH + 10))
-        local quality = QualityColor(item.qualityId)
-        card.aibaLink = item.link
-        card.aibaFrame:SetEdgeColor(T.Unpack(quality))
-        card.aibaIcon:SetTexture(item.icon or T.ICONS.empty)
-        card.aibaSlot:SetText(zo_strupper(L(ADDON.Collector.SLOT_LABELS[item.slot] or item.slot)))
-        card.aibaName:SetText(item.name or "?")
-        card.aibaName:SetColor(T.Unpack(quality))
-        card.aibaName:SetWidth(colW - 92)
-        local details = { item.trait or L("No trait") }
-        if item.set then details[#details + 1] = item.set end
-        card.aibaDetail:SetText(table.concat(details, "  -  "))
-        card.aibaDetail:SetWidth(colW - 92)
+        local lines = {}
+        for _, bonus in ipairs(set.bonuses or {}) do
+            local active = type(bonus.required) == "number" and equipped >= bonus.required
+            local text = string.format("(%s) %s", tostring(bonus.required or "?"), tostring(bonus.text))
+            lines[#lines + 1] = active and T.Hex("ok", text) or T.Hex("muted", text)
+        end
+        if #lines > 0 then
+            canvas:Text("setBonus" .. i, table.concat(lines, "\n"), T.FONTS.small, T.COLORS.text, 16, W - 32)
+        end
+        canvas:Space(10)
     end
-    canvas.y = canvas.y + math.ceil(#gear / 2) * (cardH + 10)
-    if #gear == 0 then canvas:Text("noGear", L("Nothing equipped."), T.FONTS.body, T.COLORS.muted) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -1089,6 +1226,101 @@ local function ChangeCard(canvas, key, suggestion, done, detected)
     canvas.y = canvas.y + height + 8
 end
 
+-- Where a planned change lands, e.g. "Front bar - Skill 2" or "Champion - Craft 1".
+local function ActionSlotLabel(entry)
+    if entry.type == "slotChampion" then
+        local trees = { L("Craft"), L("Warfare"), L("Fitness") }
+        return string.format("%s %d", trees[math.ceil(entry.slot / 4)] or "?", (entry.slot - 1) % 4 + 1)
+    end
+    if entry.slot == 8 then return L("Ultimate") end
+    return L("Skill %d", entry.slot - 2)
+end
+
+local function ActionPlanLine(entry)
+    local where = L(entry.group or "?") .. " - " .. ActionSlotLabel(entry)
+    if entry.status == "change" then
+        return T.Hex("ok", string.format("%s: %s  >  %s", where, entry.from ~= "" and entry.from or L("empty"), entry.name))
+    elseif entry.status == "same" then
+        return T.Hex("muted", string.format("%s: %s (%s)", where, entry.name, L("already set")))
+    end
+    return T.Hex("warn", string.format("%s: %s (%s)", where, entry.name, L(entry.note or "cannot apply")))
+end
+
+-- Two confirmations (what changes, then "are you sure") before anything touches the character.
+local function ConfirmApply(actions, isUndo, title)
+    local applier = ADDON.Applier
+    local blocker = applier.Blocker()
+    if blocker then
+        UI().Toast(L(blocker), "bad")
+        return
+    end
+    local plan = applier.Plan(actions)
+    if #applier.Pending(plan) == 0 then
+        UI().Toast(L("Nothing to apply - everything is already in place."), "warn")
+        return
+    end
+    local lines = {}
+    for _, entry in ipairs(plan) do lines[#lines + 1] = ActionPlanLine(entry) end
+
+    UI().Confirm(title or (isUndo and L("Undo the last applied changes?") or L("Apply the recommended changes?")),
+        table.concat(lines, "\n"), L("Continue"), function()
+            UI().Confirm(L("Are you sure?"),
+                L("Your action bars and champion bar are changed right now. You can undo the last change from the Compare tab."),
+                L("Yes, apply now"), function()
+                    local again = applier.Blocker()
+                    if again then
+                        UI().Toast(L(again), "bad")
+                        return
+                    end
+                    local result = applier.Apply(applier.Plan(actions))
+                    if isUndo then
+                        ADDON.sv.undo = nil
+                    elseif #result.undo > 0 then
+                        ADDON.sv.undo = result.undo
+                    end
+                    local summary = L("%d skills changed, %d champion slots sent, %d failed", result.applied, result.champion, result.failed)
+                    ADDON.Print(summary)
+                    UI().Toast(summary, result.failed > 0 and "warn" or "ok")
+                    UI().Refresh()
+                end)
+        end)
+end
+
+local function RenderApply(canvas, response)
+    local W = canvas.width
+    local applier = ADDON.Applier
+    local actions = response.actions or {}
+    local plan = applier.Plan(actions)
+    local pending = #applier.Pending(plan)
+    local undo = ADDON.sv.undo
+
+    canvas:Section("cmpApply", L("Apply to your character"), L("Skill bars and champion stars suggested by the AI"))
+    if #plan == 0 then
+        canvas:Text("noApply", L("The AI proposed no one-click changes. Follow the suggestions below by hand."), T.FONTS.body, T.COLORS.muted)
+    else
+        local lines = {}
+        for _, entry in ipairs(plan) do lines[#lines + 1] = ActionPlanLine(entry) end
+        canvas:Text("applyList", table.concat(lines, "\n"), T.FONTS.body, T.COLORS.text)
+        canvas:Space(6)
+        canvas:Text("applyNote", T.Hex("muted", L("Only skills you own and stars with enough points can be applied. Gear, sets and points spending stay manual.")),
+            T.FONTS.tiny, T.COLORS.muted)
+    end
+    canvas:Space(8)
+
+    local applyButton = canvas:Get("applyBtn", function(p) return T.Button(p, "", 300, 38, "primary") end)
+    T.ConfigureButton(applyButton, L("Apply %d changes to my character", pending), "primary",
+        function() ConfirmApply(actions, false) end, pending > 0,
+        pending == 0 and L("Nothing left to apply.") or L("You will be asked to confirm twice."))
+    canvas:Place(applyButton, 0, canvas.y)
+    if type(undo) == "table" and #undo > 0 then
+        local undoButton = canvas:Get("undoBtn", function(p) return T.Button(p, "", 240, 38, "ghost") end)
+        T.ConfigureButton(undoButton, L("Undo last apply"), "ghost", function() ConfirmApply(undo, true) end, true,
+            L("Puts the previous skills and stars back."))
+        canvas:Place(undoButton, 312, canvas.y)
+    end
+    canvas.y = canvas.y + 50
+end
+
 local function RenderCompare(canvas)
     local response = ADDON.GetRequestState() == "done" and ADDON.GetMatchingResponse() or nil
     if not response then
@@ -1141,6 +1373,8 @@ local function RenderCompare(canvas)
         canvas:Text("sinceList", table.concat(lines, "\n"), T.FONTS.body, T.COLORS.text)
     end
 
+    RenderApply(canvas, response)
+
     local doneCount = 0
     for i = 1, #suggestions do
         if ADDON.IsSuggestionDone(requestId, i) then doneCount = doneCount + 1 end
@@ -1152,6 +1386,356 @@ local function RenderCompare(canvas)
     end
     if #suggestions == 0 then
         canvas:Text("noChanges", L("Nothing to change - the AI found no improvements."), T.FONTS.body, T.COLORS.muted)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Page: Builds (save, equip and share)
+-- ---------------------------------------------------------------------------
+local function NameList(list, limit)
+    local names = {}
+    for _, entry in ipairs(list or {}) do
+        if #names < limit then names[#names + 1] = entry.name end
+    end
+    return #names > 0 and table.concat(names, ", ") or L("none")
+end
+
+local function BuildMeta(build)
+    local parts = { build.class or "?" }
+    if build.level then parts[#parts + 1] = L("Level %d", build.level) end
+    if build.championPoints then parts[#parts + 1] = L("CP %d", build.championPoints) end
+    if build.savedAt then parts[#parts + 1] = ADDON.FormatAge(math.max(0, GetTimeStamp() - build.savedAt)) end
+    return table.concat(parts, "  -  ")
+end
+
+local function BuildSets(build)
+    local names = {}
+    for _, set in ipairs(build.sets or {}) do
+        names[#names + 1] = set.equipped and string.format("%s (%d)", set.name, set.equipped) or set.name
+    end
+    return #names > 0 and table.concat(names, ", ") or L("none")
+end
+
+local function SetBuildsMessage(text, colorName)
+    Pages.buildsMessage = { text = text, color = colorName }
+    UI().Refresh()
+    UI().Toast(text, colorName)
+end
+
+local function BuildCard(canvas, index, build, codeBox)
+    local W = canvas.width
+    local card = canvas:Get("bld" .. index, function(p)
+        local c = T.Panel(p)
+        c.aibaName = T.Label(c, T.FONTS.h3, T.COLORS.gold)
+        c.aibaName:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 12)
+        c.aibaMeta = T.Label(c, T.FONTS.small, T.COLORS.muted)
+        c.aibaMeta:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 36)
+        c.aibaBody = T.Label(c, T.FONTS.small, T.COLORS.text)
+        c.aibaBody:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 58)
+        c.aibaButtons = {
+            T.Button(c, "", 150, 30, "primary"), T.Button(c, "", 130, 30, "secondary"), T.Button(c, "", 80, 30, "secondary"),
+            T.Button(c, "", 80, 30, "secondary"), T.Button(c, "", 80, 30, "danger"),
+        }
+        return c
+    end)
+    T.SetPanelColors(card, T.COLORS.card, T.COLORS.border)
+    card.aibaName:SetText(build.name)
+    card.aibaMeta:SetText(BuildMeta(build))
+    card.aibaBody:SetWidth(W - 32)
+    card.aibaBody:SetText(table.concat({
+        L("Sets") .. ": " .. BuildSets(build),
+        L("Front bar") .. ": " .. NameList(build.skillBars.front, 6),
+        L("Back bar") .. ": " .. NameList(build.skillBars.back, 6),
+        L("Champion") .. ": " .. NameList(build.champion, 12),
+    }, "\n"))
+    local height = 58 + card.aibaBody:GetTextHeight() + 12 + 30 + 14
+    card:SetDimensions(W, height)
+
+    local buttons = card.aibaButtons
+    T.ConfigureButton(buttons[1], L("Equip skills & stars"), "primary", function()
+        ConfirmApply(ADDON.Builds.ToActions(build), false, L("Equip \"%s\"?", build.name))
+    end, true, L("Puts this build's skill bars and champion stars on your character. You confirm twice."))
+    T.ConfigureButton(buttons[2], L("Compare with..."), "secondary", function()
+        Pages.vsA = build.name
+        if not Pages.vsB or Pages.vsB == build.name then Pages.vsB = "@current" end
+        UI().ShowPage("versus")
+    end, true, L("Shows this build next to another one, without the AI."))
+    T.ConfigureButton(buttons[3], L("Update"), "secondary", function()
+        UI().Confirm(L("Overwrite this build?"), L("\"%s\" is replaced by your character as it is right now.", build.name),
+            L("Overwrite"), function()
+                ADDON.Builds.Update(index)
+                SetBuildsMessage(L("Updated \"%s\".", build.name), "ok")
+            end)
+    end, true, L("Replaces this saved build with your current character."))
+    T.ConfigureButton(buttons[4], L("Export"), "secondary", function()
+        local edit = codeBox.aibaEdit
+        edit:SetText(ADDON.Builds.Encode(build))
+        edit:TakeFocus()
+        edit:SelectAll()
+        SetBuildsMessage(L("Code ready below. Copy it with Ctrl+C."), "ok")
+    end, true, L("Puts a share code in the box below."))
+    T.ConfigureButton(buttons[5], L("Delete"), "danger", function()
+        UI().Confirm(L("Delete this build?"), L("\"%s\" will be removed from this list.", build.name), L("Delete build"), function()
+            ADDON.Builds.Delete(index)
+            SetBuildsMessage(L("Deleted \"%s\".", build.name), "warn")
+        end)
+    end, true)
+    local x = 16
+    for _, button in ipairs(buttons) do
+        button:ClearAnchors()
+        button:SetAnchor(TOPLEFT, card, TOPLEFT, x, height - 44)
+        x = x + button:GetWidth() + 8
+    end
+    canvas:Place(card, 0, canvas.y)
+    canvas.y = canvas.y + height + 8
+end
+
+local function RenderBuilds(canvas)
+    local W = canvas.width
+    local Builds = ADDON.Builds
+    local list = Builds.List()
+
+    local nameBox = canvas:Get("saveName", function(p)
+        local box = T.EditBox(p, 360, 34, false, 60)
+        box.aibaEdit:SetText(L("My build"))
+        return box
+    end)
+    local codeBox = canvas:Get("codeBox", function(p) return T.EditBox(p, W, 110, true, 20000) end)
+    -- Both boxes are kept by the canvas; the code box is placed further down.
+
+    canvas:Section("bldSave", L("Save current build"), L("%d of %d slots used", #list, Builds.MAX_BUILDS))
+    canvas:Place(nameBox, 0, canvas.y)
+    local saveButton = canvas:Get("saveBtn", function(p) return T.Button(p, "", 170, 34, "primary") end)
+    T.ConfigureButton(saveButton, L("Save build"), "primary", function()
+        local result, reason = Builds.Save(nameBox.aibaEdit:GetText())
+        if result then
+            SetBuildsMessage(result == "updated" and L("Build updated.") or L("Build saved."), "ok")
+        else
+            SetBuildsMessage(L(reason), "bad")
+        end
+    end, true, L("Stores your gear, skill bars and champion stars under this name."))
+    saveButton:SetAnchor(TOPLEFT, nameBox, TOPRIGHT, 12, 0)
+    canvas.y = canvas.y + 44
+
+    local message = Pages.buildsMessage
+    if message then
+        canvas:Text("bldMsg", message.text, T.FONTS.small, T.COLORS[message.color] or T.COLORS.text)
+        canvas:Space(4)
+    end
+
+    canvas:Section("bldList", L("Saved builds"), L("Equip puts skills and stars back on your character"))
+    if #list == 0 then
+        canvas:Text("noBuilds", L("No saved builds yet. Name your current build above and press Save."), T.FONTS.body, T.COLORS.muted)
+    end
+    for index, build in ipairs(list) do BuildCard(canvas, index, build, codeBox) end
+    canvas:Space(4)
+    canvas:Text("bldNote", T.Hex("muted", L("Equipping only changes skill bars and champion stars you already own. Gear is not equipped for you.")),
+        T.FONTS.tiny, T.COLORS.muted)
+
+    canvas:Section("bldShare", L("Import and export"), L("Share builds as text"))
+    canvas:Text("shareHelp", L("Export fills this box with a code you can send to a friend. To import, paste one or several codes (or a JSON build list) here and press Import."),
+        T.FONTS.body, T.COLORS.muted)
+    canvas:Space(6)
+    canvas:Place(codeBox, 0, canvas.y)
+    canvas.y = canvas.y + 120
+    local importButton = canvas:Get("importBtn", function(p) return T.Button(p, "", 170, 34, "primary") end)
+    T.ConfigureButton(importButton, L("Import builds"), "primary", function()
+        local imported, problems = Builds.ImportMany(codeBox.aibaEdit:GetText())
+        if #imported > 0 then
+            codeBox.aibaEdit:SetText("")
+            local text = #imported == 1 and L("Imported \"%s\".", imported[1].name) or L("Imported %d builds.", #imported)
+            if #problems > 0 then text = text .. " " .. L("%d could not be read.", #problems) end
+            SetBuildsMessage(text, #problems > 0 and "warn" or "ok")
+        else
+            SetBuildsMessage(L(problems[1] or "Nothing to import."), "bad")
+        end
+    end, true, L("Adds the pasted builds to your list."))
+    canvas:Place(importButton, 0, canvas.y)
+    local exportAll = canvas:Get("exportAllBtn", function(p) return T.Button(p, "", 150, 34, "secondary") end)
+    T.ConfigureButton(exportAll, L("Export all"), "secondary", function()
+        local edit = codeBox.aibaEdit
+        edit:SetText(Builds.EncodeAll())
+        edit:TakeFocus()
+        edit:SelectAll()
+        SetBuildsMessage(L("Codes ready above. Copy them with Ctrl+C."), "ok")
+    end, #list > 0, L("Puts a code for every saved build in the box."))
+    canvas:Place(exportAll, 182, canvas.y)
+    local clearButton = canvas:Get("clearBtn", function(p) return T.Button(p, "", 100, 34, "ghost") end)
+    T.ConfigureButton(clearButton, L("Clear"), "ghost", function() codeBox.aibaEdit:SetText("") end, true)
+    canvas:Place(clearButton, 344, canvas.y)
+    local compareButton = canvas:Get("toVersusBtn", function(p) return T.Button(p, "", 190, 34, "ghost") end)
+    T.ConfigureButton(compareButton, L("Compare two builds"), "ghost", function() UI().ShowPage("versus") end, true,
+        L("Opens the side-by-side comparison of saved builds."))
+    canvas:Place(compareButton, 456, canvas.y)
+    canvas.y = canvas.y + 44
+end
+
+-- ---------------------------------------------------------------------------
+-- Page: Versus (two saved builds side by side, no AI needed)
+-- ---------------------------------------------------------------------------
+local CURRENT_ID = "@current"
+
+local function VersusBuild(id)
+    if id == CURRENT_ID then return ADDON.Builds.Snapshot(L("Current character")) end
+    for _, build in ipairs(ADDON.Builds.List()) do
+        if build.name == id then return build end
+    end
+    return nil
+end
+
+local function VersusItems()
+    local items = { { id = CURRENT_ID, label = L("Current character") } }
+    for _, build in ipairs(ADDON.Builds.List()) do items[#items + 1] = { id = build.name, label = build.name } end
+    return items
+end
+
+-- Three-column table: label, build A, build B. Rows that differ get a gold tint.
+local function VersusTable(canvas, key, rows, labelFn, nameA, nameB)
+    local W = canvas.width
+    local labelW = 120
+    local colW = math.floor((W - 32 - labelW - 16) / 2)
+    local card = canvas:Get(key, function(p)
+        local c = T.Panel(p)
+        c.aibaHeadA = T.Label(c, T.FONTS.small, T.COLORS.gold)
+        c.aibaHeadB = T.Label(c, T.FONTS.small, T.COLORS.gold)
+        c.aibaRows = {}
+        return c
+    end)
+    local x1, x2 = 16 + labelW, 16 + labelW + colW + 16
+    card.aibaHeadA:SetWidth(colW); card.aibaHeadA:SetText(nameA)
+    card.aibaHeadB:SetWidth(colW); card.aibaHeadB:SetText(nameB)
+    card.aibaHeadA:ClearAnchors(); card.aibaHeadA:SetAnchor(TOPLEFT, card, TOPLEFT, x1, 10)
+    card.aibaHeadB:ClearAnchors(); card.aibaHeadB:SetAnchor(TOPLEFT, card, TOPLEFT, x2, 10)
+
+    local y = 36
+    for i, row in ipairs(rows) do
+        local r = card.aibaRows[i]
+        if not r then
+            r = {
+                bg = T.Rect(card, T.COLORS.gold),
+                label = T.Label(card, T.FONTS.small, T.COLORS.muted),
+                a = T.Label(card, T.FONTS.small), b = T.Label(card, T.FONTS.small),
+            }
+            card.aibaRows[i] = r
+        end
+        local function setCell(cell, text, x)
+            cell:SetHidden(false)
+            cell:SetWidth(colW)
+            cell:SetText(text or L("empty"))
+            cell:SetColor(T.Unpack(text and T.COLORS.text or T.COLORS.muted))
+            cell:ClearAnchors()
+            cell:SetAnchor(TOPLEFT, card, TOPLEFT, x, y + 4)
+        end
+        setCell(r.a, row.a, x1)
+        setCell(r.b, row.b, x2)
+        r.label:SetHidden(false)
+        r.label:SetWidth(labelW - 8)
+        r.label:SetText(labelFn(row.label))
+        r.label:ClearAnchors()
+        r.label:SetAnchor(TOPLEFT, card, TOPLEFT, 16, y + 4)
+        local height = math.max(r.a:GetTextHeight(), r.b:GetTextHeight(), r.label:GetTextHeight()) + 8
+        r.bg:SetHidden(row.same)
+        r.bg:SetColor(T.COLORS.gold[1], T.COLORS.gold[2], T.COLORS.gold[3], 0.12)
+        r.bg:SetDimensions(W - 16, height)
+        r.bg:ClearAnchors()
+        r.bg:SetAnchor(TOPLEFT, card, TOPLEFT, 8, y)
+        y = y + height
+    end
+    for i = #rows + 1, #card.aibaRows do
+        local r = card.aibaRows[i]
+        r.bg:SetHidden(true); r.label:SetHidden(true); r.a:SetHidden(true); r.b:SetHidden(true)
+    end
+    y = y + 8
+    card:SetDimensions(W, y)
+    canvas:Place(card, 0, canvas.y)
+    canvas.y = canvas.y + y + 10
+end
+
+local function RenderVersus(canvas)
+    local Builds = ADDON.Builds
+    local list = Builds.List()
+    if #list == 0 then
+        EmptyState(canvas, "vsEmpty", T.ICONS.builds, L("No saved builds yet"),
+            L("Save your current build, or import builds from friends, on the Builds page. Then compare any two of them here. No AI needed."),
+            { label = L("Go to Builds"), onClick = function() UI().ShowPage("builds") end })
+        return
+    end
+
+    local items = VersusItems()
+    local function valid(id)
+        for _, item in ipairs(items) do if item.id == id then return true end end
+        return false
+    end
+    if not valid(Pages.vsA) then Pages.vsA = list[1].name end
+    if not valid(Pages.vsB) or Pages.vsB == Pages.vsA then
+        Pages.vsB = (list[2] and list[2].name) or CURRENT_ID
+        if Pages.vsB == Pages.vsA then Pages.vsB = CURRENT_ID end
+    end
+
+    canvas:Section("vsPickA", L("Build A"), L("The build you start from"))
+    ChipRow(canvas, "vsA", items, function(item) return item.id == Pages.vsA end,
+        function(item) Pages.vsA = item.id; UI().Refresh() end)
+    canvas:Section("vsPickB", L("Build B"), L("The build you compare it with"))
+    ChipRow(canvas, "vsB", items, function(item) return item.id == Pages.vsB end,
+        function(item) Pages.vsB = item.id; UI().Refresh() end)
+
+    local a, b = VersusBuild(Pages.vsA), VersusBuild(Pages.vsB)
+    local diff = Builds.Compare(a, b)
+    local nameA, nameB = "A: " .. a.name, "B: " .. b.name
+
+    canvas:Section("vsSummary", L("Summary"))
+    local summary = {
+        string.format("%s  -  %s", nameA, BuildMeta(a)),
+        string.format("%s  -  %s", nameB, BuildMeta(b)),
+        "",
+        diff.differences == 0 and T.Hex("ok", L("These builds are identical."))
+            or T.Hex("gold", L("%d differences", diff.differences)),
+    }
+    canvas:Text("vsSummaryText", table.concat(summary, "\n"), T.FONTS.body, T.COLORS.text)
+    canvas:Space(6)
+    local equipA = canvas:Get("vsEquipA", function(p) return T.Button(p, "", 240, 34, "secondary") end)
+    T.ConfigureButton(equipA, L("Equip skills & stars of A"), "secondary", function()
+        ConfirmApply(Builds.ToActions(a), false, L("Equip \"%s\"?", a.name))
+    end, true, L("Puts build A's skill bars and champion stars on your character. You confirm twice."))
+    canvas:Place(equipA, 0, canvas.y)
+    local equipB = canvas:Get("vsEquipB", function(p) return T.Button(p, "", 240, 34, "secondary") end)
+    T.ConfigureButton(equipB, L("Equip skills & stars of B"), "secondary", function()
+        ConfirmApply(Builds.ToActions(b), false, L("Equip \"%s\"?", b.name))
+    end, true, L("Puts build B's skill bars and champion stars on your character. You confirm twice."))
+    canvas:Place(equipB, 252, canvas.y)
+    canvas.y = canvas.y + 44
+
+    local function empty(rows) return #rows == 0 end
+    canvas:Section("vsGear", L("Gear"), L("Rows in gold differ"))
+    if empty(diff.gear) then
+        canvas:Text("vsNoGear", L("Neither build has gear data."), T.FONTS.body, T.COLORS.muted)
+    else
+        VersusTable(canvas, "vsGearTable", diff.gear, function(slot) return L(ADDON.Collector.SLOT_LABELS[slot] or slot) end, nameA, nameB)
+    end
+    canvas:Section("vsSets", L("Sets"))
+    if empty(diff.sets) then
+        canvas:Text("vsNoSets", L("No sets in either build."), T.FONTS.body, T.COLORS.muted)
+    else
+        VersusTable(canvas, "vsSetsTable", diff.sets, function(name) return name end, nameA, nameB)
+    end
+    canvas:Section("vsFront", L("Front bar"))
+    if empty(diff.front) then
+        canvas:Text("vsNoFront", L("No skills saved."), T.FONTS.body, T.COLORS.muted)
+    else
+        VersusTable(canvas, "vsFrontTable", diff.front, function(slot) return ActionSlotLabel({ slot = tonumber(slot) }) end, nameA, nameB)
+    end
+    canvas:Section("vsBack", L("Back bar"))
+    if empty(diff.back) then
+        canvas:Text("vsNoBack", L("No skills saved."), T.FONTS.body, T.COLORS.muted)
+    else
+        VersusTable(canvas, "vsBackTable", diff.back, function(slot) return ActionSlotLabel({ slot = tonumber(slot) }) end, nameA, nameB)
+    end
+    canvas:Section("vsChampion", L("Champion"))
+    if empty(diff.champion) then
+        canvas:Text("vsNoChampion", L("No champion stars saved."), T.FONTS.body, T.COLORS.muted)
+    else
+        VersusTable(canvas, "vsChampionTable", diff.champion,
+            function(slot) return ActionSlotLabel({ type = "slotChampion", slot = tonumber(slot) }) end, nameA, nameB)
     end
 end
 
@@ -1182,6 +1766,14 @@ Pages.DEFS = {
     compare = {
         title = "Compare", subtitle = "Your current build next to the recommended one",
         icon = T.ICONS.compare, render = RenderCompare,
+    },
+    builds = {
+        title = "Builds", subtitle = "Save your builds, equip them again, import and export",
+        icon = T.ICONS.builds, render = RenderBuilds,
+    },
+    versus = {
+        title = "Build Compare", navLabel = "Build Compare", subtitle = "Two saved or imported builds side by side - no AI needed",
+        icon = T.ICONS.versus, render = RenderVersus,
     },
     advice = {
         title = "AI Advice", subtitle = "Personalized recommendations for your goal",

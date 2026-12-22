@@ -13,6 +13,16 @@ Review your character in game and ask an AI how to improve it for your goal.
    - suggestions are color-coded by priority, filterable by category, and can be ticked off as you apply them;
    - each suggestion shows **current → change to** and the reason.
 6. Open **Compare** to see your current build next to the recommended one: a stats table (before, now, and the AI's estimate after the changes, with the difference) and every suggestion as current → recommended with its applied state. It also lists what you changed in game since the analysis (sets, bar skills, champion stars, gear) and marks suggestions whose recommended item shows up in that list as "detected in game". The "after" numbers are rough AI estimates, never game values; "before" comes straight from your export.
+7. **Apply to your character** (on the Compare tab): when the AI proposes skill-bar and champion-star changes, one button slots them for you. You confirm twice (what changes, then "Are you sure?"), it is blocked in combat, and **Undo last apply** puts the previous skills and stars back. Only skills you own and stars with enough points can be slotted. Gear, sets and spending points stay manual.
+
+### Gear page
+
+Equipped items with weight (light/medium/heavy), type, trait, enchantment (with charges), armor rating or weapon power, condition, required level and crafted flag, plus set progress bars with bonus lines (active bonuses in green) and a summary of armor weights, missing traits and missing enchantments.
+
+### Builds and Build Compare (no AI needed)
+
+- **Builds** (`/aiba builds`): save your current gear, skill bars and champion stars under a name (up to 12). Each saved build can be equipped again (skills and stars, with the same double confirmation), updated, exported as a text code (`AIBA1:...`) or deleted. Paste one or several codes (or a JSON build list) into the import box to add builds from friends; imports are validated and size-limited, and duplicate names get a number.
+- **Build Compare** (`/aiba versus`): pick any two saved or imported builds, or your current character, and see gear (slot by slot), sets, both skill bars and champion stars side by side. Rows that differ are highlighted, with a total count of differences.
 
 ```
 ┌──────────── ESO client ────────────┐         ┌──────── Companion (Node) ────────┐
@@ -76,7 +86,7 @@ Environment variables:
 | Command | Opens or does |
 |---|---|
 | `/aiba` | Toggle the window |
-| `/aiba character`, `gear`, `skills`, `champion`, `advice`, `compare` | Open that page |
+| `/aiba character`, `gear`, `skills`, `champion`, `advice`, `compare`, `builds`, `versus` | Open that page |
 | `/aiba connect` | Start the AI sign-in |
 | `/aiba analyze` | Send the build with the saved preferences |
 | `/aiba launcher` | Show or hide the floating button |

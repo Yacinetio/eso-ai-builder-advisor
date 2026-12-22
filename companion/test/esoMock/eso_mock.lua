@@ -165,11 +165,19 @@ function WINDOW_MANAGER:CreateControlFromVirtual(name, parent, template)
     local c = newControl(name, parent, CT_CONTROL)
     if template == "ZO_ScrollContainer" then
         newControl(name .. "ScrollChild", c, CT_CONTROL)
+    elseif template == "ZO_DefaultEditForBackdrop" then
+        c.isEdit = true
+        c.multiLine = false
     elseif template ~= "ZO_CloseButton" and template ~= "ZO_DefaultButton" then
         error("unknown virtual template " .. tostring(template))
     end
     return c
 end
+function Control:SetMaxInputChars(count) assertNumber(count, "max chars"); self.maxChars = count end
+function Control:SetMultiLine(multi) self.multiLine = multi and true or false end
+function Control:TakeFocus() self.focused = true end
+function Control:LoseFocus() self.focused = false end
+function Control:SelectAll() self.selectedAll = true end
 
 -- ---------------------------------------------------------------------------
 -- Scenes, fragments, tooltips
@@ -349,8 +357,19 @@ end
 function HasActiveCompanion() return true end
 function GetActiveCompanionDefId() return 9245 end
 function GetCompanionName(defId) return "Bastian Hallix" end
-function GetItemLinkWeaponType(link) return WEAPONTYPE_NONE end
+function GetItemLinkWeaponType(link) return itemFromLink(link)[4] == 110 and 3 or WEAPONTYPE_NONE end
 function GetItemLinkEnchantInfo(link) return true, "Glyph of Magicka", "Adds 868 Maximum Magicka" end
+function GetItemLinkRequiredLevel(link) return 50 end
+function GetItemLinkArmorRating(link, considerCondition) return itemFromLink(link)[4] <= 107 and 1820 or 0 end
+function GetItemLinkWeaponPower(link) return itemFromLink(link)[4] == 110 and 1362 or 0 end
+function GetItemLinkCondition(link) return 87 end
+function IsItemLinkCrafted(link) return itemFromLink(link)[4] % 2 == 0 end
+function GetItemLinkNumEnchantCharges(link) return itemFromLink(link)[4] == 110 and 12 or 0 end
+function GetItemLinkMaxEnchantCharges(link) return itemFromLink(link)[4] == 110 and 40 or 0 end
+function GetItemLinkSetBonusInfo(link, equipped, index)
+    local item = itemFromLink(link)
+    return index + 1, "Bonus " .. index .. " of " .. item[2]
+end
 function GetItemLinkSetInfo(link, equipped)
     local item = itemFromLink(link)
     if not item[2] then return false end
@@ -384,7 +403,7 @@ function GetNumPointsSpentOnChampionSkill(id) return 50 end
 function GetPlayerChampionPointsEarned() return 1850 end
 
 local SKILLS = {
-    { "Class", { { "Ardent Flame", 50, { { "Combustion", true, true, 2 }, { "Warrior's Fury", true, true, 2 }, { "Molten Whip", false, true, 4 } } },
+    { "Class", { { "Ardent Flame", 50, { { "Combustion", true, true, 2 }, { "Warrior's Fury", true, true, 2 }, { "Molten Whip", false, true, 4 }, { "Ash Cloud", false, true, 4 }, { "Barbed Trap", false, true, 4 } } },
                  { "Herald of the Tome", 3, { { "Fated Fortune", true, true, 1 } } } } },
     { "Weapon", { { "Dual Wield", 50, { { "Slaughter", true, true, 2 }, { "Twin Blade and Blunt", true, true, 2 } } },
                   { "Bow", 12, { { "Long Shots", true, false, 0 } } } } },
@@ -398,6 +417,33 @@ function GetSkillAbilityInfo(t, l, a)
     local ab = SKILLS[t][2][l][3][a]
     return ab[1], "/icon.dds", 1, ab[2], false, ab[3], 1, ab[4]
 end
+function SlotSkillAbilityInSlot(t, l, a, slot, hotbar)
+    assertNumber(slot, "slot")
+    assert(SKILLS[t][2][l][3][a][3], "skill not purchased")
+    BARS[hotbar][slot] = { 5000 + a, SKILLS[t][2][l][3][a][1] }
+end
+
+local STARS = { { 2001, 2002, 2003, 2004, 2020 }, { 2005, 2006, 2007, 2008, 2021 }, { 2009, 2010, 2011, 2012, 2022 } }
+CP_NAMES[2008], CP_NAMES[2020], CP_NAMES[2021], CP_NAMES[2022] = "Eye of the Mage", "Fortune's Favor", "Exploiter", "Hardy"
+CHAMPION_DISCIPLINE_TYPE_CRAFT, CHAMPION_DISCIPLINE_TYPE_COMBAT, CHAMPION_DISCIPLINE_TYPE_CONDITIONING = 1, 2, 3
+function GetNumChampionDisciplines() return #STARS end
+function GetChampionDisciplineId(index) return index end
+function GetChampionDisciplineType(id) return id end
+function GetNumChampionDisciplineSkills(index) return #STARS[index] end
+function GetChampionSkillId(index, skillIndex) return STARS[index][skillIndex] end
+function WouldChampionSkillNodeBeUnlocked(id, points) return id ~= 2022 end
+local pendingChampion
+function PrepareChampionPurchaseRequest(includePoints) pendingChampion = {} end
+function AddHotbarSlotToChampionPurchaseRequest(slot, id) assert(pendingChampion, "no purchase request"); pendingChampion[slot] = id end
+function SendChampionPurchaseRequest()
+    assert(pendingChampion, "no purchase request")
+    for slot, id in pairs(pendingChampion) do CHAMPION[slot] = id end
+    pendingChampion = nil
+end
+local inCombat = false
+function __setInCombat(value) inCombat = value end
+function IsUnitInCombat(unit) return inCombat end
+function IsUnitDead(unit) return false end
 
 function GetUnitName() return "Ondrel Ashborn" end
 function GetUnitClass() return "Dragonknight" end

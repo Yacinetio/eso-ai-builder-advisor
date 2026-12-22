@@ -65,6 +65,7 @@ AIBuildAdvisor_Response = {
   provider = "OpenRouter", model = "openrouter/auto",
   summary = "...", archetype = "Stamina Dragonknight DPS",
   suggestions = { { category = "sets", priority = "high", title, current, recommended, reason } },
+  actions = { { type = "slotSkill", bar = "front|back", slot = 3-8, name }, { type = "slotChampion", slot = 1-12, name } },  -- optional, max 24
   warnings = { "..." },
   usage = { promptTokens = 1200, completionTokens = 300, costUsd = 0.0123 },  -- optional; costUsd only if the provider reports it
   baseRequestId = "...",                          -- follow-up responses only: the request that produced the suggestions
@@ -100,10 +101,12 @@ The companion writes files atomically (temp file + rename) and escapes all strin
 | `AIBuildAdvisor.lua` | Option lists, SavedVariables, state machine (`none/waiting/analyzing/error/done`), actions, slash commands, `ADDON.L` string lookup |
 | `lang/*.lua` | String tables per client language (`en` is the fallback; the manifest loads `lang/$(language).lua`). `ADDON.L(key, ...)` looks up the language table, then `en`, then uses the key itself (so English UI text doubles as the key) |
 | `Collector.lua` | Read-only export of the character; every API call is wrapped in `pcall` |
+| `Applier.lua` | Plans and applies skill-bar and champion-star changes (`actions`), blocked in combat; returns an undo list |
+| `Builds.lua` | Saved builds in SavedVariables (`sv.builds`, max 12), a small JSON codec, `AIBA1:` share codes with whitelist sanitizing on import, and the build-to-build comparison |
 | `Theme.lua` | Palette, fonts, icons, categories, widget toolkit (buttons, cards, chips, pills, progress bars, `Canvas` for control reuse), and `ApplyAppearance` (font scale, high-contrast palette) |
 | `Settings.lua` | User settings (window and launcher scale, opacity, default goal, auto-open, font size, high contrast); builds the optional LibAddonMenu-2.0 panel |
 | `UI.lua` | Window shell: header, sidebar categories with badges, pages, scene (cursor and Esc), modal, toast, HUD launcher |
-| `Pages.lua` | Page renderers: Advisor wizard, Character, Gear & Sets, Skills, Champion, AI Advice, Compare |
+| `Pages.lua` | Page renderers: Advisor wizard, Character, Gear & Sets, Skills, Champion, AI Advice, Compare, Builds, Build Compare |
 
 ESO controls cannot be destroyed, so pages render through a keyed `Canvas` that reuses controls across refreshes. The tests assert that the control count stays bounded.
 

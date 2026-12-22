@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Build Advisor - UI mockups</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="mockups.css">
+</head>
+<body>
+<header class="gallery-top">
+  <div>
+    <h1>AI Build Advisor <span>UI mockups</span></h1>
+    <p>Static previews of the in-game window (900 x 620). Pick the look you like for each page; nothing here changes the addon yet.</p>
+  </div>
+  <div class="controls">
+    <div class="seg" id="modeSeg">
+      <button data-mode="grid" class="on">Compare 4 styles</button>
+      <button data-mode="single">Single style (clickable)</button>
+    </div>
+    <div class="seg hidden" id="styleSeg"></div>
+  </div>
+</header>
+
+<nav class="page-tabs" id="pageTabs"></nav>
+
+<main id="stage"></main>
+
+<section class="choices">
+  <h2>My choices</h2>
+  <div id="choiceList"></div>
+  <div class="choice-actions">
+    <button id="copyChoices">Copy my choices</button>
+    <button id="clearChoices" class="ghost">Reset</button>
+    <span id="copyMsg"></span>
+  </div>
+</section>
+
+<script src="mockups.js"></script>
+</body>
+</html>

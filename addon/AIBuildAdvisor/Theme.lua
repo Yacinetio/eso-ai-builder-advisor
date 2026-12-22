@@ -104,7 +104,9 @@ T.ICONS = {
     champion  = "/esoui/art/mainmenu/menubar_champion_up.dds",
     advice    = "/esoui/art/mainmenu/menubar_notifications_up.dds",
     compare   = "/esoui/art/mainmenu/menubar_collections_up.dds",
-    dps       = "/esoui/art/lfg/lfg_icon_dps.dds",
+    builds    = "/esoui/art/mainmenu/menubar_journal_up.dds",
+    versus    = "/esoui/art/mainmenu/menubar_group_up.dds",
+    dps        = "/esoui/art/lfg/lfg_icon_dps.dds",
     tank      = "/esoui/art/lfg/lfg_icon_tank.dds",
     healer    = "/esoui/art/lfg/lfg_icon_healer.dds",
     hybrid    = "/esoui/art/mainmenu/menubar_character_up.dds",
@@ -302,6 +304,19 @@ end
 function T.SetSelected(selectable, selected)
     selectable.aibaSelected = selected and true or false
     selectable.aibaRefresh(selectable)
+end
+
+-- Text input in a dark panel. The edit control is box.aibaEdit; multiLine boxes wrap and scroll.
+function T.EditBox(parent, width, height, multiLine, maxChars)
+    local box = T.Panel(parent, T.COLORS.track, T.COLORS.border)
+    box:SetDimensions(width, height)
+    local edit = wm:CreateControlFromVirtual(NextName("Edit"), box, "ZO_DefaultEditForBackdrop")
+    edit:SetFont(T.FONTS.body)
+    edit:SetColor(T.Unpack(T.COLORS.text))
+    edit:SetMaxInputChars(maxChars or 100)
+    if multiLine then edit:SetMultiLine(true) end
+    box.aibaEdit = edit
+    return box
 end
 
 -- Horizontal bar with a fill ratio and centered caption.

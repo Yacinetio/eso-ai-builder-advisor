@@ -113,8 +113,15 @@ local function CollectItem(slotInfo, forUi)
         item.qualityId = qualityId
     end
 
-    local traitType = safe(GetItemLinkTraitInfo, link)
-    item.trait = enumString("SI_ITEMTRAITTYPE", traitType)
+    local traitType, traitDescription = safe(GetItemLinkTraitInfo, link)
+    if traitType and traitType ~= 0 then item.trait = enumString("SI_ITEMTRAITTYPE", traitType) end
+    if forUi then item.traitDescription = fmt(traitDescription) end
+
+    item.level = safe(GetItemLinkRequiredLevel, link)
+    item.armorRating = safe(GetItemLinkArmorRating, link, false)
+    item.weaponPower = safe(GetItemLinkWeaponPower, link)
+    item.condition = safe(GetItemLinkCondition, link)
+    if safe(IsItemLinkCrafted, link) == true then item.crafted = true end
 
     local armorType = safe(GetItemLinkArmorType, link)
     local weightId
@@ -131,8 +138,10 @@ local function CollectItem(slotInfo, forUi)
     local _, enchantHeader, enchantDescription = safe(GetItemLinkEnchantInfo, link)
     item.enchant = fmt(enchantHeader)
     item.enchantDescription = fmt(enchantDescription)
+    item.enchantCharges = safe(GetItemLinkNumEnchantCharges, link)
+    item.enchantMaxCharges = safe(GetItemLinkMaxEnchantCharges, link)
 
-    local hasSet, setName, _, numNormalEquipped, maxEquipped, setId, numPerfectedEquipped = safe(GetItemLinkSetInfo, link, true)
+    local hasSet, setName, numBonuses, numNormalEquipped, maxEquipped, setId, numPerfectedEquipped = safe(GetItemLinkSetInfo, link, true)
     if hasSet then
         item.set = fmt(setName)
         item.setId = setId
@@ -140,7 +149,20 @@ local function CollectItem(slotInfo, forUi)
         item.setMax = maxEquipped
     end
 
-    return item, weightId
+    return item, weightId, link, numBonuses
+end
+
+-- Bonus lines of a set as { { required, text }, ... }, read from one of its equipped items.
+local function CollectSetBonuses(link, numBonuses)
+    local bonuses = {}
+    if type(numBonuses) ~= "number" then return bonuses end
+    for index = 1, numBonuses do
+        local required, text = safe(GetItemLinkSetBonusInfo, link, true, index)
+        if text and text ~= "" then
+            bonuses[#bonuses + 1] = { required = required, text = fmt(text) }
+        end
+    end
+    return bonuses
 end
 
 -- Counts of light/medium/heavy pieces among the seven armor slots.
@@ -159,18 +181,18 @@ end
 function Collector.CollectGear(forUi)
     local gear, sets, weights = {}, {}, NewWeightCounts()
     for _, slotInfo in ipairs(EQUIP_SLOTS) do
-        local item, weightId = CollectItem(slotInfo, forUi)
+        local item, weightId, link, numBonuses = CollectItem(slotInfo, forUi)
         if item then
             gear[#gear + 1] = item
             CountWeight(weights, weightId)
-            if item.set then
-                sets[item.set] = { equipped = item.setEquipped, max = item.setMax }
+            if item.set and not sets[item.set] then
+                sets[item.set] = { equipped = item.setEquipped, max = item.setMax, bonuses = CollectSetBonuses(link, numBonuses) }
             end
         end
     end
     local setList = {}
     for name, info in pairs(sets) do
-        setList[#setList + 1] = { name = name, equipped = info.equipped, max = info.max }
+        setList[#setList + 1] = { name = name, equipped = info.equipped, max = info.max, bonuses = info.bonuses }
     end
     table.sort(setList, function(a, b) return a.name < b.name end)
     return gear, setList, weights
