@@ -1,0 +1,50 @@
+{
+  "name": "Example: Magicka Sorcerer (dungeon DPS)",
+  "author": "AI Build Advisor",
+  "notes": "Example entry that shows the file format. Not tested in game - replace it with real builds.",
+  "goal": "dps",
+  "content": "dungeon",
+  "archetype": "Magicka Sorcerer",
+  "tags": ["example", "magicka", "pve"],
+  "class": "Sorcerer",
+  "level": 50,
+  "championPoints": 1600,
+  "mundus": "Boon: The Mage",
+  "attributes": { "health": 0, "magicka": 64, "stamina": 0 },
+  "stats": {
+    "maxHealth": 18500,
+    "maxMagicka": 38000,
+    "maxStamina": 12000,
+    "weaponDamage": 1100,
+    "spellDamage": 5600,
+    "spellCritical": 4300,
+    "spellPenetration": 17800
+  },
+  "sets": [
+    { "name": "Julianos", "equipped": 5, "max": 5 },
+    { "name": "Mother's Sorrow", "equipped": 5, "max": 5 }
+  ],
+  "gear": [
+    { "slot": "head", "name": "Julianos Helmet", "set": "Julianos", "trait": "Divines", "enchant": "Glyph of Magicka", "armorType": "Light" },
+    { "slot": "chest", "name": "Julianos Robe", "set": "Julianos", "trait": "Divines", "enchant": "Glyph of Health", "armorType": "Light" },
+    { "slot": "mainHand", "name": "Infused Inferno Staff", "trait": "Infused", "enchant": "Flame Enchantment", "weaponType": "Inferno Staff" }
+  ],
+  "skillBars": {
+    "front": [
+      { "slot": 3, "name": "Crystal Fragments" },
+      { "slot": 4, "name": "Streak" },
+      { "slot": 5, "name": "Daedric Prey" },
+      { "slot": 8, "name": "Overload" }
+    ],
+    "back": [
+      { "slot": 3, "name": "Force Pulse" },
+      { "slot": 4, "name": "Boundless Storm" },
+      { "slot": 8, "name": "Overload" }
+    ]
+  },
+  "champion": [
+    { "slot": 5, "name": "Elfborn" },
+    { "slot": 6, "name": "Fighting Finesse" },
+    { "slot": 9, "name": "Boundless Vitality" }
+  ]
+}

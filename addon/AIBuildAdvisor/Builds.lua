@@ -185,14 +185,59 @@ end
 -- ---------------------------------------------------------------------------
 -- Snapshots
 -- ---------------------------------------------------------------------------
-local function Text(value)
+local function Text(value, max)
+    max = max or MAX_TEXT
     if type(value) ~= "string" or value == "" then return nil end
-    return #value > MAX_TEXT and value:sub(1, MAX_TEXT) or value
+    return #value > max and value:sub(1, max) or value
 end
 
 local function Whole(value, min, max)
     if type(value) ~= "number" or value ~= math.floor(value) or value < min or value > max then return nil end
     return value
+end
+
+-- Combat stats a build can carry, in display order.
+Builds.STATS = {
+    { key = "maxHealth", label = "Max Health" }, { key = "maxMagicka", label = "Max Magicka" },
+    { key = "maxStamina", label = "Max Stamina" }, { key = "weaponDamage", label = "Weapon Damage" },
+    { key = "spellDamage", label = "Spell Damage" }, { key = "weaponCritical", label = "Weapon Critical" },
+    { key = "spellCritical", label = "Spell Critical" }, { key = "physPenetration", label = "Physical Penetration" },
+    { key = "spellPenetration", label = "Spell Penetration" }, { key = "magickaRecovery", label = "Magicka Recovery" },
+    { key = "staminaRecovery", label = "Stamina Recovery" }, { key = "healthRecovery", label = "Health Recovery" },
+    { key = "physResistance", label = "Physical Resistance" }, { key = "spellResistance", label = "Spell Resistance" },
+    { key = "critResistance", label = "Critical Resistance" },
+}
+local MAX_STATS = 24
+
+local function SanitizeStats(raw)
+    if type(raw) ~= "table" then return nil end
+    local out, count = {}, 0
+    for key, value in pairs(raw) do
+        if count < MAX_STATS and type(key) == "string" and #key <= 24 and key:find("^%a%w*$")
+            and type(value) == "number" and value == value and value >= 0 and value <= 100000000 then
+            out[key] = math.floor(value * 100 + 0.5) / 100
+            count = count + 1
+        end
+    end
+    return count > 0 and out or nil
+end
+
+local function SanitizeAttributes(raw)
+    if type(raw) ~= "table" then return nil end
+    local out = {
+        health = Whole(raw.health, 0, 64), magicka = Whole(raw.magicka, 0, 64), stamina = Whole(raw.stamina, 0, 64),
+    }
+    return next(out) and out or nil
+end
+
+local function SanitizeTags(raw)
+    if type(raw) ~= "table" then return nil end
+    local out = {}
+    for _, tag in ipairs(raw) do
+        local text = Text(tag, 24)
+        if text and #out < 6 then out[#out + 1] = text end
+    end
+    return #out > 0 and out or nil
 end
 
 local function SanitizeBar(list)
@@ -221,6 +266,17 @@ function Builds.Sanitize(raw)
             back = SanitizeBar(type(raw.skillBars) == "table" and raw.skillBars.back),
         },
         champion = {},
+        author = Text(raw.author, 60),
+        notes = Text(raw.notes, 400),
+        goal = Text(raw.goal, 24),
+        content = Text(raw.content, 24),
+        archetype = Text(raw.archetype, 80),
+        summary = Text(raw.summary, 400),
+        mundus = Text(raw.mundus, 60),
+        food = Text(raw.food, 80),
+        tags = SanitizeTags(raw.tags),
+        stats = SanitizeStats(raw.stats),
+        attributes = SanitizeAttributes(raw.attributes),
     }
     for _, item in ipairs(type(raw.gear) == "table" and raw.gear or {}) do
         local slot, itemName = type(item) == "table" and Text(item.slot), type(item) == "table" and Text(item.name)
@@ -251,6 +307,7 @@ function Builds.Snapshot(name)
     local champion = C.CollectChampion()
     local slotted = {}
     for _, star in ipairs(champion.slotted) do slotted[#slotted + 1] = { slot = star.slot, name = star.name } end
+    local consumables = C.CollectConsumables(C.CollectBuffs())
     return Builds.Sanitize({
         name = name,
         savedAt = GetTimeStamp(),
@@ -261,6 +318,10 @@ function Builds.Snapshot(name)
         sets = sets,
         skillBars = C.CollectSkillBars(),
         champion = slotted,
+        stats = C.CollectStats(),
+        attributes = C.CollectAttributes(),
+        mundus = consumables.mundus,
+        food = consumables.food,
     })
 end
 
@@ -317,6 +378,19 @@ function Builds.Delete(index)
     if not Builds.List()[index] then return false end
     table.remove(Builds.List(), index)
     return true
+end
+
+-- Adds a copy of an already known build (for example from the community library). Returns it, or nil and a reason.
+function Builds.Add(build)
+    if #Builds.List() >= Builds.MAX_BUILDS then
+        return nil, string.format("You can keep %d builds. Delete one first.", Builds.MAX_BUILDS)
+    end
+    local copy = Builds.Sanitize(build)
+    if not copy then return nil, "This build is damaged." end
+    copy.name = UniqueName(copy.name)
+    copy.savedAt = GetTimeStamp()
+    table.insert(Builds.List(), copy)
+    return copy
 end
 
 -- ---------------------------------------------------------------------------
@@ -474,6 +548,22 @@ function Builds.Compare(a, b)
     for slot = 1, 12 do
         if starsA[slot] or starsB[slot] then
             add(result.champion, tostring(slot), starsA[slot] and starsA[slot].name, starsB[slot] and starsB[slot].name)
+        end
+    end
+
+    -- Stats are shown for information only; they depend on the player's gear quality, so they are not counted as differences.
+    local function StatText(value)
+        if not value then return nil end
+        local whole = math.floor(value + 0.5)
+        return ZO_CommaDelimitNumber and ZO_CommaDelimitNumber(whole) or tostring(whole)
+    end
+    result.stats = {}
+    if a.stats and b.stats then
+        for _, stat in ipairs(Builds.STATS) do
+            local va, vb = a.stats[stat.key], b.stats[stat.key]
+            if va or vb then
+                result.stats[#result.stats + 1] = { label = stat.key, a = StatText(va), b = StatText(vb), same = va == vb }
+            end
         end
     end
     return result

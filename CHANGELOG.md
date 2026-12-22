@@ -19,7 +19,9 @@
 - Apply to your character: the AI can return optional `actions` (skill bar and champion star changes). The Compare tab applies them after two confirmations, refuses in combat, and offers "Undo last apply". Does not spend points or equip gear.
 - **Builds** page (`/aiba builds`): save up to 12 builds, equip skills and stars again, update, delete, and export or import them as `AIBA1:` text codes (one or many, or a JSON list; validated and size-limited).
 - **Build Compare** page (`/aiba versus`): two saved, imported or current builds side by side (gear, sets, bars, champion) with differences highlighted. Works without any AI.
-
+- **Library** page (`/aiba library`) and `aiba library` commands: a shared build database. Builds are JSON with gear, skills, champion stars, attributes, combat stats, mundus and food, never your character name. `aiba library sync` downloads the community catalog (`library/index.json` in this repository, extended by pull requests), `aiba library add` shares your own build, and the page filters by class and adds a build to your saved ones or compares it with your character.
+- Saved builds now keep stats, attributes, mundus, food, author, notes and tags, and Build Compare shows a Stats table when both builds have stats.
+- The side menu fits 10 pages (smaller buttons).
 ## 0.1.0
 
 - First MVP: wizard, build export, companion, OpenRouter sign-in, AI advice window.

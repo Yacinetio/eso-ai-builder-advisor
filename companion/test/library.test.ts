@@ -1,0 +1,242 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { EsoVm } from "./esoVm.js";
+import type { EsoPaths } from "../src/config.js";
+import type { BuildRequest, AddonResponse } from "../src/bridge.js";
+import {
+  buildFromRequest, encodeShareCode, fetchCommunityBuilds, mergeBuilds, parseBuildsText, readCommunityCache, readLocalLibrary,
+  sanitizeBuild, saveToLocalLibrary, validateLibraryFolder, writeCommunityCache, writeLibraryFile, type SharedBuild,
+} from "../src/library.js";
+
+function newVm(): EsoVm {
+  const vm = new EsoVm();
+  vm.loadAddon();
+  vm.start();
+  return vm;
+}
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "aiba-lib-"));
+
+const sample = (name: string, cls = "Dragonknight", extra: Partial<SharedBuild> = {}): SharedBuild => ({
+  name,
+  author: "Tester",
+  class: cls,
+  level: 50,
+  championPoints: 1800,
+  goal: "dps",
+  tags: ["pve"],
+  stats: { maxHealth: 21500, weaponDamage: 5400 },
+  gear: [{ slot: "head", name: "Helm", set: "Kinras's Wrath", trait: "Divines" }],
+  sets: [{ name: "Kinras's Wrath", equipped: 5, max: 5 }],
+  skillBars: { front: [{ slot: 4, name: "Ash Cloud" }], back: [{ slot: 3, name: "Burning Talons" }] },
+  champion: [{ slot: 5, name: "Exploiter" }],
+  ...extra,
+});
+
+const publish = (vm: EsoVm, builds: SharedBuild[]) => {
+  const dir = tmp();
+  const paths = { addonDir: dir } as EsoPaths;
+  writeLibraryFile(paths, builds, "test");
+  vm.run(fs.readFileSync(path.join(dir, "Data", "Library.lua"), "utf8"));
+  vm.run("AIBuildAdvisor.Library.Reset()");
+  fs.rmSync(dir, { recursive: true, force: true });
+};
+
+test("sanitizeBuild keeps known fields and drops the rest", () => {
+  const build = sanitizeBuild({
+    name: "X", evil: { a: 1 }, level: "high", author: "A".repeat(200), tags: ["a", 5, "b"],
+    stats: { maxHealth: 100, "bad key!": 1, negative: -5, text: "x" },
+    gear: [{ slot: "head", name: "Cap", extra: "y" }, 5],
+    champion: [{ slot: 99, name: "Bad" }, { slot: 3, name: "Good" }],
+  })!;
+  assert.equal((build as unknown as Record<string, unknown>).evil, undefined);
+  assert.equal(build.level, undefined);
+  assert.equal(build.author?.length, 60);
+  assert.deepEqual(build.tags, ["a", "b"]);
+  assert.deepEqual(build.stats, { maxHealth: 100 });
+  assert.deepEqual(build.gear, [{ slot: "head", name: "Cap" }]);
+  assert.deepEqual(build.champion, [{ slot: 3, name: "Good" }]);
+  assert.equal(sanitizeBuild({ level: 5 }), null);
+  assert.equal(sanitizeBuild("text"), null);
+});
+
+test("builds are read from codes, JSON, arrays and index files", () => {
+  const a = sample("A");
+  const b = sample("B");
+  assert.equal(parseBuildsText(`${encodeShareCode(a)}\n${encodeShareCode(b)}`).builds.length, 2);
+  assert.equal(parseBuildsText(JSON.stringify(a)).builds.length, 1);
+  assert.equal(parseBuildsText(JSON.stringify([a, b])).builds.length, 2);
+  assert.equal(parseBuildsText(JSON.stringify({ format: "aiba-library", builds: [a, b] })).builds.length, 2);
+  assert.match(parseBuildsText("nonsense").problems[0] ?? "", /not an AI Build Advisor code/);
+  assert.match(parseBuildsText("[oops").problems[0] ?? "", /damaged/);
+  const mixed = parseBuildsText(`${encodeShareCode(a)}\nAIBA1:{oops`);
+  assert.equal(mixed.builds.length, 1);
+  assert.equal(mixed.problems.length, 1);
+});
+
+test("share codes work both ways between the companion and the addon", () => {
+  const vm = newVm();
+  const imported = vm.json<{ name: string; stats: Record<string, number>; tags: string[]; author: string }[]>(
+    `(AIBuildAdvisor.Builds.ImportMany(${JSON.stringify(encodeShareCode(sample("From companion")))}))`,
+  );
+  assert.equal(imported[0]?.name, "From companion");
+  assert.equal(imported[0]?.author, "Tester");
+  assert.deepEqual(imported[0]?.tags, ["pve"]);
+  assert.equal(imported[0]?.stats.weaponDamage, 5400);
+
+  vm.run("AIBuildAdvisor.Builds.Save('Exported')");
+  const code = vm.eval("AIBuildAdvisor.Builds.Encode(AIBuildAdvisor.Builds.List()[2])") ?? "";
+  const back = parseBuildsText(code).builds[0]!;
+  assert.equal(back.name, "Exported");
+  assert.ok(back.stats && Object.keys(back.stats).length > 0, "a saved build carries the combat stats");
+  assert.ok(back.attributes, "and the attribute points");
+  assert.ok(back.gear.length > 0);
+});
+
+test("an exported request becomes a shareable build without the character name", () => {
+  const vm = newVm();
+  const request = vm.json<BuildRequest>("AIBuildAdvisor.Collector.Collect({ goal = 'dps', content = 'trial' })");
+  const response = { requestId: request.id, state: "done", generatedAt: 1, archetype: "Stamina DK", summary: "Solid." } as AddonResponse;
+  const build = buildFromRequest(request, { name: "Mine", author: "Me", tags: ["x"] }, response);
+  assert.equal(build.name, "Mine");
+  assert.equal(build.goal, "dps");
+  assert.equal(build.archetype, "Stamina DK");
+  assert.ok(build.gear.length > 0 && build.skillBars.front.length > 0 && build.champion.length > 0);
+  assert.ok(build.stats && Object.keys(build.stats).length > 0);
+  const characterName = String((request.character as Record<string, unknown>).name);
+  assert.ok(!JSON.stringify(build).includes(characterName), "no character name in the shared file");
+
+  const other = buildFromRequest(request, { name: "Mine" }, { ...response, requestId: "different" });
+  assert.equal(other.summary, undefined, "an analysis of another request is not attached");
+});
+
+test("the local library saves files, merges and caches the community list", () => {
+  const dir = tmp();
+  const file = saveToLocalLibrary(sample("Mine"), dir);
+  assert.ok(fs.existsSync(file));
+  saveToLocalLibrary(sample("Other", "Sorcerer"), dir);
+  writeCommunityCache([sample("Mine"), sample("Theirs")], dir);
+  const local = readLocalLibrary(dir);
+  assert.deepEqual(local.map((b) => b.name).sort(), ["Mine", "Other"], "the community cache is not mixed into your own builds");
+  const community = readCommunityCache(dir);
+  assert.equal(community.length, 2);
+  assert.deepEqual(mergeBuilds(local, community).map((b) => b.name), ["Mine", "Other", "Theirs"], "your build wins over the same community one");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the community list is downloaded safely", async () => {
+  const body = JSON.stringify({ format: "aiba-library", version: 1, builds: [sample("A"), sample("B")] });
+  const ok = (async () => new Response(body)) as unknown as typeof fetch;
+  assert.equal((await fetchCommunityBuilds("https://example.com/index.json", ok)).length, 2);
+  assert.equal((await fetchCommunityBuilds("http://localhost:1/index.json", ok)).length, 2);
+  await assert.rejects(fetchCommunityBuilds("http://example.com/index.json", ok), /https/);
+  const missing = (async () => new Response("no", { status: 404 })) as unknown as typeof fetch;
+  await assert.rejects(fetchCommunityBuilds("https://example.com/index.json", missing), /HTTP 404/);
+  const junk = (async () => new Response("<html>")) as unknown as typeof fetch;
+  await assert.rejects(fetchCommunityBuilds("https://example.com/index.json", junk));
+});
+
+test("the builds shipped in the repository are valid and the index is current", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "library");
+  const { builds, problems } = validateLibraryFolder(path.join(root, "builds"));
+  assert.deepEqual(problems, []);
+  assert.ok(builds.length >= 2);
+  const index = JSON.parse(fs.readFileSync(path.join(root, "index.json"), "utf8")) as { builds: SharedBuild[] };
+  assert.deepEqual(index.builds, builds);
+});
+
+test("validation reports missing authors and duplicates", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "a.json"), JSON.stringify(sample("Dup")));
+  fs.writeFileSync(path.join(dir, "b.json"), JSON.stringify(sample("Dup")));
+  fs.writeFileSync(path.join(dir, "c.json"), JSON.stringify({ ...sample("NoAuthor"), author: undefined }));
+  fs.writeFileSync(path.join(dir, "d.json"), "{broken");
+  const { problems } = validateLibraryFolder(dir);
+  assert.ok(problems.some((p) => /duplicate/.test(p)));
+  assert.ok(problems.some((p) => /needs an author/.test(p)));
+  assert.ok(problems.some((p) => /damaged/.test(p)));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the Library page is empty until the companion publishes builds", () => {
+  const vm = newVm();
+  const text = vm.open("library");
+  assert.match(text, /The library is empty/);
+  assert.match(text, /aiba library sync/);
+});
+
+test("the Library page lists, filters, pages and adds builds", () => {
+  const vm = newVm();
+  const builds = [
+    sample("Stam DK", "Dragonknight", { notes: "Great for trials." }),
+    sample("Mag Sorc", "Sorcerer"),
+    ...Array.from({ length: 5 }, (_, i) => sample(`Filler ${i + 1}`, "Templar")),
+  ];
+  publish(vm, builds);
+
+  let text = vm.open("library");
+  assert.match(text, /7 builds/);
+  assert.match(text, /Stam DK/);
+  assert.match(text, /Great for trials\./);
+  assert.match(text, /by Tester/);
+  assert.match(text, /Health 21,500/);
+  assert.match(text, /Page 1 of 2/);
+  assert.doesNotMatch(text, /Filler 5/, "the sixth and seventh builds are on page 2");
+
+  vm.click("Next");
+  assert.match(vm.windowText(), /Page 2 of 2/);
+  assert.match(vm.windowText(), /Filler 5/);
+
+  vm.click("Sorcerer");
+  text = vm.windowText();
+  assert.match(text, /Mag Sorc/);
+  assert.doesNotMatch(text, /Stam DK/);
+  assert.doesNotMatch(text, /Page \d of/, "one page needs no pager");
+
+  vm.click("Add to my builds");
+  assert.match(vm.windowText(), /Added "Mag Sorc" to your builds\./);
+  assert.equal(vm.eval("#AIBuildAdvisor.Builds.List()"), "1");
+  assert.equal(vm.eval("AIBuildAdvisor.Builds.List()[1].author"), "Tester");
+  vm.click("Add to my builds");
+  assert.equal(vm.eval("AIBuildAdvisor.Builds.List()[2].name"), "Mag Sorc (2)", "adding twice renames");
+
+  vm.click("Add & compare");
+  assert.match(vm.windowText(), /A: Mag Sorc \(3\)/);
+  assert.match(vm.windowText(), /B: Current character/);
+});
+
+test("the library cannot push more builds than the saved list holds", () => {
+  const vm = newVm();
+  publish(vm, [sample("Lib")]);
+  vm.run("for i = 1, 12 do AIBuildAdvisor.Builds.Save('B' .. i) end");
+  vm.open("library");
+  vm.click("Add to my builds");
+  assert.match(vm.windowText(), /You can keep 12 builds/);
+  assert.equal(vm.eval("#AIBuildAdvisor.Builds.List()"), "12");
+});
+
+test("hostile library data is cleaned before it is shown", () => {
+  const vm = newVm();
+  vm.run(`AIBuildAdvisor_Library = { updatedAt = 1, source = "x", builds = {
+    { name = "Ok", class = "Templar", skillBars = {}, evil = "x" }, { name = 5 }, "text", {} } }`);
+  vm.run("AIBuildAdvisor.Library.Reset()");
+  assert.equal(vm.eval("#AIBuildAdvisor.Library.All()"), "1");
+  assert.match(vm.open("library"), /Ok/);
+});
+
+test("the Stats table shows in Build Compare when both builds have stats", () => {
+  const vm = newVm();
+  vm.run("AIBuildAdvisor.Builds.Save('Mine')");
+  vm.run(
+    `AIBuildAdvisor.Builds.ImportMany(${JSON.stringify(encodeShareCode(sample("Theirs", "Dragonknight", { stats: { maxHealth: 30000, weaponDamage: 5400 } })))})`,
+  );
+  vm.run("AIBuildAdvisor.Pages.vsA = 'Mine'; AIBuildAdvisor.Pages.vsB = 'Theirs'");
+  const text = vm.open("versus");
+  assert.match(text, /Stats/);
+  assert.match(text, /30,000/);
+  assert.match(text, /Max Health/);
+});

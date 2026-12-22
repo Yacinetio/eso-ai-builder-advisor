@@ -5,7 +5,7 @@ local T = ADDON.Theme
 local Pages = {}
 ADDON.Pages = Pages
 
-Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare", "builds", "versus" }
+Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare", "builds", "versus", "library" }
 Pages.filter = "all"
 Pages.hideDone = false
 
@@ -1737,6 +1737,146 @@ local function RenderVersus(canvas)
         VersusTable(canvas, "vsChampionTable", diff.champion,
             function(slot) return ActionSlotLabel({ type = "slotChampion", slot = tonumber(slot) }) end, nameA, nameB)
     end
+    if #diff.stats > 0 then
+        canvas:Section("vsStats", L("Stats"), L("For information. Stats depend on gear quality and are not counted above."))
+        VersusTable(canvas, "vsStatsTable", diff.stats, function(key)
+            for _, stat in ipairs(Builds.STATS) do
+                if stat.key == key then return L(stat.label) end
+            end
+            return key
+        end, nameA, nameB)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Page: Library (builds shared by the community, imported with one click)
+-- ---------------------------------------------------------------------------
+local LIBRARY_STATS = {
+    { "maxHealth", "Health" }, { "maxMagicka", "Magicka" }, { "maxStamina", "Stamina" },
+    { "weaponDamage", "Weapon" }, { "spellDamage", "Spell" },
+}
+
+local function SetLibraryMessage(text, colorName)
+    Pages.libraryMessage = { text = text, color = colorName }
+    UI().Refresh()
+    UI().Toast(text, colorName)
+end
+
+local function LibraryCard(canvas, index, build)
+    local W = canvas.width
+    local card = canvas:Get("lib" .. index, function(p)
+        local c = T.Panel(p)
+        c.aibaName = T.Label(c, T.FONTS.h3, T.COLORS.gold)
+        c.aibaName:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 12)
+        c.aibaMeta = T.Label(c, T.FONTS.small, T.COLORS.muted)
+        c.aibaMeta:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 36)
+        c.aibaBody = T.Label(c, T.FONTS.small, T.COLORS.text)
+        c.aibaBody:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 58)
+        c.aibaButtons = { T.Button(c, "", 170, 30, "primary"), T.Button(c, "", 170, 30, "secondary") }
+        return c
+    end)
+    T.SetPanelColors(card, T.COLORS.card, T.COLORS.border)
+    card.aibaName:SetText(build.name)
+
+    local meta = { BuildMeta(build) }
+    if build.author then meta[#meta + 1] = L("by %s", build.author) end
+    card.aibaMeta:SetText(table.concat(meta, "  -  "))
+
+    local lines = {}
+    local focus = {}
+    for _, value in ipairs({ build.goal, build.content, build.archetype }) do
+        if value then focus[#focus + 1] = value end
+    end
+    if build.tags then focus[#focus + 1] = "[" .. table.concat(build.tags, ", ") .. "]" end
+    if #focus > 0 then lines[#lines + 1] = table.concat(focus, "  -  ") end
+    local note = build.notes or build.summary
+    if note then lines[#lines + 1] = note end
+    if build.stats then
+        local parts = {}
+        for _, stat in ipairs(LIBRARY_STATS) do
+            local value = build.stats[stat[1]]
+            if value then parts[#parts + 1] = L(stat[2]) .. " " .. Number(value) end
+        end
+        if #parts > 0 then lines[#lines + 1] = table.concat(parts, "   ") end
+    end
+    lines[#lines + 1] = L("Sets") .. ": " .. BuildSets(build)
+    lines[#lines + 1] = L("Front bar") .. ": " .. NameList(build.skillBars.front, 6)
+    lines[#lines + 1] = L("Back bar") .. ": " .. NameList(build.skillBars.back, 6)
+    card.aibaBody:SetWidth(W - 32)
+    card.aibaBody:SetText(table.concat(lines, "\n"))
+    local height = 58 + card.aibaBody:GetTextHeight() + 12 + 30 + 14
+    card:SetDimensions(W, height)
+
+    local add, addCompare = card.aibaButtons[1], card.aibaButtons[2]
+    T.ConfigureButton(add, L("Add to my builds"), "primary", function()
+        local stored, reason = ADDON.Library.Add(build)
+        if stored then
+            SetLibraryMessage(L("Added \"%s\" to your builds.", stored.name), "ok")
+        else
+            SetLibraryMessage(L(reason), "bad")
+        end
+    end, true, L("Copies this build to your saved builds. Nothing changes on your character."))
+    T.ConfigureButton(addCompare, L("Add & compare"), "secondary", function()
+        local stored, reason = ADDON.Library.Add(build)
+        if not stored then SetLibraryMessage(L(reason), "bad"); return end
+        Pages.vsA = stored.name
+        Pages.vsB = CURRENT_ID
+        UI().ShowPage("versus")
+    end, true, L("Adds the build and shows it next to your current character."))
+    add:ClearAnchors(); add:SetAnchor(TOPLEFT, card, TOPLEFT, 16, height - 44)
+    addCompare:ClearAnchors(); addCompare:SetAnchor(TOPLEFT, card, TOPLEFT, 194, height - 44)
+    canvas:Place(card, 0, canvas.y)
+    canvas.y = canvas.y + height + 8
+end
+
+local function RenderLibrary(canvas)
+    local Library = ADDON.Library
+    local info = Library.Info()
+    if info.count == 0 then
+        EmptyState(canvas, "libEmpty", T.ICONS.library, L("The library is empty"),
+            L("Run \"aiba library sync\" in the companion to download community builds, then type /reloadui. You can also share your own builds from the Builds page."),
+            { label = L("Go to Builds"), onClick = function() UI().ShowPage("builds") end })
+        return
+    end
+
+    local subtitle = L("%d builds", info.count)
+    if info.updatedAt then
+        subtitle = subtitle .. "  -  " .. L("synced %s ago", ADDON.FormatAge(math.max(0, GetTimeStamp() - info.updatedAt)))
+    end
+    canvas:Section("libFilter", L("Community builds"), subtitle)
+    local items = { { id = false, label = L("All classes") } }
+    for _, class in ipairs(Library.Classes()) do items[#items + 1] = { id = class, label = class } end
+    ChipRow(canvas, "libClass", items, function(item) return (Pages.libClass or false) == item.id end,
+        function(item) Pages.libClass = item.id or nil; Pages.libPage = 1; UI().Refresh() end)
+    canvas:Space(8)
+
+    local message = Pages.libraryMessage
+    if message then
+        canvas:Text("libMsg", message.text, T.FONTS.small, T.COLORS[message.color] or T.COLORS.text)
+        canvas:Space(4)
+    end
+
+    local shown, pages, page, total = Library.Filter(Pages.libClass, Pages.libPage)
+    Pages.libPage = page
+    if total == 0 then
+        canvas:Text("libNone", L("No builds for this class yet."), T.FONTS.body, T.COLORS.muted)
+    end
+    for index, build in ipairs(shown) do LibraryCard(canvas, index, build) end
+
+    if pages > 1 then
+        local prev = canvas:Get("libPrev", function(p) return T.Button(p, "", 120, 32, "secondary") end)
+        T.ConfigureButton(prev, L("Previous"), "secondary", function() Pages.libPage = page - 1; UI().Refresh() end, page > 1)
+        canvas:Place(prev, 0, canvas.y)
+        local label = canvas:Get("libPage", function(p) return T.Label(p, T.FONTS.body, T.COLORS.muted) end)
+        label:SetText(L("Page %d of %d", page, pages))
+        canvas:Place(label, 140, canvas.y + 6)
+        local nextButton = canvas:Get("libNext", function(p) return T.Button(p, "", 120, 32, "secondary") end)
+        T.ConfigureButton(nextButton, L("Next"), "secondary", function() Pages.libPage = page + 1; UI().Refresh() end, page < pages)
+        canvas:Place(nextButton, 260, canvas.y)
+        canvas.y = canvas.y + 44
+    end
+    canvas:Text("libNote", T.Hex("muted", L("Library builds are checked and cleaned when loaded. Adding one never changes your character; use Equip on the Builds page for that.")),
+        T.FONTS.tiny, T.COLORS.muted)
 end
 
 -- ---------------------------------------------------------------------------
@@ -1774,6 +1914,10 @@ Pages.DEFS = {
     versus = {
         title = "Build Compare", navLabel = "Build Compare", subtitle = "Two saved or imported builds side by side - no AI needed",
         icon = T.ICONS.versus, render = RenderVersus,
+    },
+    library = {
+        title = "Library", subtitle = "Builds shared by the community - add one with a click",
+        icon = T.ICONS.library, render = RenderLibrary,
     },
     advice = {
         title = "AI Advice", subtitle = "Personalized recommendations for your goal",

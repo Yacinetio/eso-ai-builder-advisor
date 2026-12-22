@@ -10,6 +10,7 @@
 # Data files are written by the companion app. They are only read when the UI loads (/reloadui).
 Data/Status.lua
 Data/Response.lua
+Data/Library.lua
 
 # English is the fallback; the client also loads lang/<its language>.lua.
 lang/en.lua
@@ -19,6 +20,7 @@ AIBuildAdvisor.lua
 Collector.lua
 Applier.lua
 Builds.lua
+Library.lua
 Theme.lua
 Settings.lua
 Pages.lua

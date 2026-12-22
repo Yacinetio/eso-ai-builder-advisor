@@ -106,6 +106,7 @@ T.ICONS = {
     compare   = "/esoui/art/mainmenu/menubar_collections_up.dds",
     builds    = "/esoui/art/mainmenu/menubar_journal_up.dds",
     versus    = "/esoui/art/mainmenu/menubar_group_up.dds",
+    library   = "/esoui/art/mainmenu/menubar_guilds_up.dds",
     dps        = "/esoui/art/lfg/lfg_icon_dps.dds",
     tank      = "/esoui/art/lfg/lfg_icon_tank.dds",
     healer    = "/esoui/art/lfg/lfg_icon_healer.dds",

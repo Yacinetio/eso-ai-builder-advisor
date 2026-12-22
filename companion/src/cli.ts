@@ -9,8 +9,13 @@ import { loadCredentials, clearCredentials } from "./auth/credentials.js";
 import { createProvider } from "./ai/client.js";
 import { processLatestRequest, sanitizeModel, type ProviderSource } from "./analyzer.js";
 import { startCompanionServer } from "./server.js";
-import { writeStatus } from "./bridge.js";
+import { writeStatus, readLatestRequest, readResponse } from "./bridge.js";
 import { formatBuildMarkdown, formatHistory, listCharacters, readHistory, recordHistory } from "./history.js";
+import {
+  DEFAULT_LIBRARY_URL, buildFromRequest, encodeShareCode, fetchCommunityBuilds, formatLibraryList, mergeBuilds, parseBuildsText,
+  readCommunityCache, readLocalLibrary, readSavedBuilds, saveToLocalLibrary, validateLibraryFolder, writeCommunityCache, writeLibraryFile,
+  type SharedBuild,
+} from "./library.js";
 
 const HELP = `AI Build Advisor companion
 
@@ -26,13 +31,25 @@ Commands:
   update-addon    Update an already installed addon to the bundled version
   history [name]  List recorded analyses of a character with what changed between them
   export [name]   Write the latest analysis of a character as shareable Markdown (--out <file>)
+  library <cmd>   Share and import builds as JSON (see below)
   doctor          Show detected paths and connection state
+
+Library commands (the in-game Library page shows these builds after /reloadui):
+  library sync               Download the community library and publish it to the addon
+  library add                Save your latest export (or --build <saved name>) as a shareable JSON file
+                             with --name, --author, --notes, --tags a,b
+  library import <file|url>  Add builds from a JSON file, a share code file or a URL
+  library list               Show your builds and the community builds
+  library export             Write your builds as one JSON file (--out <file>)
+  library publish            Re-write the addon's library from your builds and the last sync
+  library index <folder>     Check a folder of build files and write index.json (for contributors)
 
 Options:
   --eso-dir <dir>   ESO user folder, e.g. "Documents\\Elder Scrolls Online\\live"
   --model <id>      Model id (default: openrouter/auto, or the provider's own default)
   --port <n>        Local server port (default: 47823)
   --out <file>      Output file for export
+  --url <url>       Library index URL (default: the project's community library, or AIBA_LIBRARY_URL)
   --force           Re-analyze even if the latest request was already answered
 
 Other AI providers (instead of the OpenRouter sign-in), through environment variables:
@@ -95,6 +112,7 @@ async function runWatch(config: AppConfig): Promise<void> {
     onConnected: () => publishAllStatus(config, server.connectUrl, true),
   });
   publishAllStatus(config, server.connectUrl, true);
+  if (readLocalLibrary().length + readCommunityCache().length > 0) publishLibrary(config);
 
   const check = async (state: (typeof servers)[number], force = false) => {
     if (state.busy) {
@@ -232,6 +250,114 @@ function runExport(character: string | undefined, out: string | undefined): void
   } else console.log(markdown);
 }
 
+interface LibraryFlags {
+  name?: string;
+  author?: string;
+  notes?: string;
+  tags?: string;
+  build?: string;
+  url?: string;
+  out?: string;
+}
+
+/** Writes your builds plus the last community sync to every addon folder. */
+function publishLibrary(config: AppConfig): void {
+  const builds = mergeBuilds(readLocalLibrary(), readCommunityCache());
+  let folders = 0;
+  for (const dir of requireDirs(config)) {
+    const paths = esoPaths(dir);
+    if (!fs.existsSync(paths.addonDir)) {
+      log(`Addon not installed at ${paths.addonDir} - run "aiba install-addon".`);
+      continue;
+    }
+    writeLibraryFile(paths, builds, "companion");
+    folders++;
+  }
+  log(`Published ${builds.length} builds to ${folders} ESO folder(s). In game: /reloadui, then open the Library page.`);
+}
+
+async function readBuildsFrom(target: string): Promise<SharedBuild[]> {
+  if (/^https?:\/\//i.test(target)) return fetchCommunityBuilds(target);
+  const { builds, problems } = parseBuildsText(fs.readFileSync(target, "utf8"));
+  if (builds.length === 0) throw new Error(problems[0] ?? "No builds found.");
+  return builds;
+}
+
+async function runLibrary(config: AppConfig, args: string[], flags: LibraryFlags): Promise<void> {
+  const [sub, target] = args;
+  switch (sub) {
+    case "sync": {
+      const url = flags.url ?? process.env.AIBA_LIBRARY_URL ?? DEFAULT_LIBRARY_URL;
+      const builds = await fetchCommunityBuilds(url);
+      writeCommunityCache(builds);
+      log(`Downloaded ${builds.length} builds from ${url}`);
+      if (config.esoDirs.length > 0) publishLibrary(config);
+      return;
+    }
+    case "add": {
+      const tags = flags.tags?.split(",").map((t) => t.trim()).filter(Boolean);
+      const meta = { ...(flags.author ? { author: flags.author } : {}), ...(flags.notes ? { notes: flags.notes } : {}), ...(tags?.length ? { tags } : {}) };
+      let build: SharedBuild | null = null;
+      for (const dir of requireDirs(config)) {
+        const paths = esoPaths(dir);
+        if (flags.build) {
+          const saved = readSavedBuilds(paths).find((b) => b.name.toLowerCase() === flags.build?.toLowerCase());
+          if (saved) build = parseBuildsText(JSON.stringify({ ...saved, ...meta, ...(flags.name ? { name: flags.name } : {}) })).builds[0] ?? null;
+        } else {
+          const request = readLatestRequest(paths);
+          if (request) build = buildFromRequest(request, { name: flags.name ?? "My build", ...meta }, readResponse(paths));
+        }
+        if (build) break;
+      }
+      if (!build) throw new Error(flags.build ? `No saved build named "${flags.build}". Save it in game, then /reloadui.` : "No exported build found. Press Analyze in game once, then /reloadui.");
+      if (!flags.name && !flags.build) build.name = [build.class, build.archetype ?? build.goal, "build"].filter(Boolean).join(" ");
+      const file = saveToLocalLibrary(build);
+      console.log(`Saved "${build.name}" to ${file}`);
+      console.log("No character name is included. Share the file (or its contents), or add it to the community library with a pull request.");
+      publishLibrary(config);
+      return;
+    }
+    case "import": {
+      if (!target) throw new Error("Usage: aiba library import <file|url>");
+      const builds = await readBuildsFrom(target);
+      for (const build of builds) saveToLocalLibrary(build);
+      log(`Imported ${builds.length} build(s) into ${path.basename(configDir())}/library.`);
+      if (config.esoDirs.length > 0) publishLibrary(config);
+      return;
+    }
+    case "list":
+      console.log(`Your builds:\n${formatLibraryList(readLocalLibrary())}\n\nCommunity builds:\n${formatLibraryList(readCommunityCache())}`);
+      return;
+    case "export": {
+      const builds = readLocalLibrary();
+      const json = JSON.stringify(builds, null, 2) + "\n";
+      if (flags.out) {
+        fs.writeFileSync(flags.out, json, "utf8");
+        console.log(`Wrote ${builds.length} build(s) to ${flags.out}. Paste the file's contents into the in-game Builds page to import.`);
+      } else console.log(builds.map(encodeShareCode).join("\n"));
+      return;
+    }
+    case "publish":
+      return publishLibrary(config);
+    case "index": {
+      if (!target) throw new Error("Usage: aiba library index <folder> [--out <file>]");
+      const { builds, problems } = validateLibraryFolder(target);
+      for (const problem of problems) console.error(`- ${problem}`);
+      if (problems.length > 0) {
+        process.exitCode = 1;
+        return;
+      }
+      const out = flags.out ?? path.join(path.dirname(path.resolve(target)), "index.json");
+      fs.writeFileSync(out, JSON.stringify({ format: "aiba-library", version: 1, builds }, null, 2) + "\n", "utf8");
+      console.log(`${builds.length} build(s) are valid. Wrote ${out}`);
+      return;
+    }
+    default:
+      console.log(HELP);
+      process.exitCode = 1;
+  }
+}
+
 function runDoctor(config: AppConfig): void {
   const credentials = loadCredentials();
   const provider = createProvider(credentials, config.model);
@@ -255,6 +381,12 @@ async function main(): Promise<void> {
       port: { type: "string" },
       force: { type: "boolean", default: false },
       out: { type: "string" },
+      name: { type: "string" },
+      author: { type: "string" },
+      notes: { type: "string" },
+      tags: { type: "string" },
+      build: { type: "string" },
+      url: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -296,6 +428,16 @@ async function main(): Promise<void> {
       return runHistory(positionals[1]);
     case "export":
       return runExport(positionals[1], values.out);
+    case "library":
+      return runLibrary(config, positionals.slice(1), {
+        ...(values.name ? { name: values.name } : {}),
+        ...(values.author ? { author: values.author } : {}),
+        ...(values.notes ? { notes: values.notes } : {}),
+        ...(values.tags ? { tags: values.tags } : {}),
+        ...(values.build ? { build: values.build } : {}),
+        ...(values.url ? { url: values.url } : {}),
+        ...(values.out ? { out: values.out } : {}),
+      });
     case "doctor":
       return runDoctor(config);
     default:

@@ -101,12 +101,12 @@ end
 -- ---------------------------------------------------------------------------
 local function CreateNavButton(sidebar, pageId, def, index)
     local button = T.Panel(sidebar, { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
-    button:SetDimensions(SIDEBAR_W - 24, 48)
-    button:SetAnchor(TOPLEFT, sidebar, TOPLEFT, 12, 16 + (index - 1) * 54)
+    button:SetDimensions(SIDEBAR_W - 24, 44)
+    button:SetAnchor(TOPLEFT, sidebar, TOPLEFT, 12, 12 + (index - 1) * 50)
     button:SetMouseEnabled(true)
 
     button.stripe = T.Rect(button, T.COLORS.gold)
-    button.stripe:SetDimensions(3, 48)
+    button.stripe:SetDimensions(3, 44)
     button.stripe:SetAnchor(LEFT, button, LEFT, 0, 0)
 
     button.icon = T.Texture(button, def.icon, 32)

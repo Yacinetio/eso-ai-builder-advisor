@@ -102,6 +102,7 @@ The companion writes files atomically (temp file + rename) and escapes all strin
 | `lang/*.lua` | String tables per client language (`en` is the fallback; the manifest loads `lang/$(language).lua`). `ADDON.L(key, ...)` looks up the language table, then `en`, then uses the key itself (so English UI text doubles as the key) |
 | `Collector.lua` | Read-only export of the character; every API call is wrapped in `pcall` |
 | `Applier.lua` | Plans and applies skill-bar and champion-star changes (`actions`), blocked in combat; returns an undo list |
+| `Library.lua` | Reads the `AIBuildAdvisor_Library` global written by the companion into `Data/Library.lua` (the addon cannot do HTTP), sanitizes it, filters by class and pages it |
 | `Builds.lua` | Saved builds in SavedVariables (`sv.builds`, max 12), a small JSON codec, `AIBA1:` share codes with whitelist sanitizing on import, and the build-to-build comparison |
 | `Theme.lua` | Palette, fonts, icons, categories, widget toolkit (buttons, cards, chips, pills, progress bars, `Canvas` for control reuse), and `ApplyAppearance` (font scale, high-contrast palette) |
 | `Settings.lua` | User settings (window and launcher scale, opacity, default goal, auto-open, font size, high contrast); builds the optional LibAddonMenu-2.0 panel |

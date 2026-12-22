@@ -21,6 +21,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run check:lua
+      - name: Community library files are valid and index.json is up to date
+        run: |
+          node dist/src/cli.js library index ../library/builds --out /tmp/index.json
+          diff -u ../library/index.json /tmp/index.json
 
   package-addon:
     needs: test

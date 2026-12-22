@@ -22,8 +22,8 @@ Equipped items with weight (light/medium/heavy), type, trait, enchantment (with 
 ### Builds and Build Compare (no AI needed)
 
 - **Builds** (`/aiba builds`): save your current gear, skill bars and champion stars under a name (up to 12). Each saved build can be equipped again (skills and stars, with the same double confirmation), updated, exported as a text code (`AIBA1:...`) or deleted. Paste one or several codes (or a JSON build list) into the import box to add builds from friends; imports are validated and size-limited, and duplicate names get a number.
-- **Build Compare** (`/aiba versus`): pick any two saved or imported builds, or your current character, and see gear (slot by slot), sets, both skill bars and champion stars side by side. Rows that differ are highlighted, with a total count of differences.
-
+- **Build Compare** (`/aiba versus`): pick any two saved or imported builds, or your current character, and see gear (slot by slot), sets, both skill bars and champion stars side by side. Rows that differ are highlighted, with a total count of differences, plus a Stats table when both builds have stats.
+- **Library** (`/aiba library`): a shared build database. Builds are JSON with gear, skills, champion stars, attributes, combat stats, mundus and food, never your character name. Run `aiba library sync` to download the community catalog, `/reloadui`, then browse by class and add a build to your saved ones or compare it with your character. Share your own with `aiba library add`. See [library/README.md](library/README.md).
 ```
 ┌──────────── ESO client ────────────┐         ┌──────── Companion (Node) ────────┐
 │ AIBuildAdvisor addon (Lua)         │         │ aiba watch                       │
@@ -69,6 +69,11 @@ In game, enable **AI Build Advisor** in the AddOns menu, then:
 | `aiba history [name]` | Lists a character's recorded analyses and what changed between them |
 | `aiba export [name] [--out file]` | Writes the latest analysis as shareable Markdown |
 | `aiba doctor` | Shows the detected folders and connection state |
+| `aiba library sync` | Downloads the community builds and publishes them to the addon's Library page |
+| `aiba library add [--name n] [--author a] [--notes t] [--tags a,b] [--build saved]` | Turns your latest export (or a saved build) into a shareable build file, without your character name |
+| `aiba library import <file>` | Adds builds from a file or share code to your library |
+| `aiba library list`, `export [--out file]` | Lists your library, or writes it as one JSON file the in-game import box accepts |
+| `aiba library index <folder>` | Validates a folder of build files and writes `index.json` (for contributors) |
 
 Analyses are recorded per character in the config folder (`history/<name>.json`, newest 50). Nothing is uploaded.
 
@@ -88,7 +93,7 @@ Environment variables:
 | Command | Opens or does |
 |---|---|
 | `/aiba` | Toggle the window |
-| `/aiba character`, `gear`, `skills`, `champion`, `advice`, `compare`, `builds`, `versus` | Open that page |
+| `/aiba character`, `gear`, `skills`, `champion`, `advice`, `compare`, `builds`, `versus`, `library` | Open that page |
 | `/aiba connect` | Start the AI sign-in |
 | `/aiba analyze` | Send the build with the saved preferences |
 | `/aiba launcher` | Show or hide the floating button |

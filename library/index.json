@@ -1,0 +1,269 @@
+{
+  "format": "aiba-library",
+  "version": 1,
+  "builds": [
+    {
+      "name": "Example: Magicka Sorcerer (dungeon DPS)",
+      "gear": [
+        {
+          "slot": "head",
+          "name": "Julianos Helmet",
+          "set": "Julianos",
+          "trait": "Divines",
+          "enchant": "Glyph of Magicka",
+          "armorType": "Light"
+        },
+        {
+          "slot": "chest",
+          "name": "Julianos Robe",
+          "set": "Julianos",
+          "trait": "Divines",
+          "enchant": "Glyph of Health",
+          "armorType": "Light"
+        },
+        {
+          "slot": "mainHand",
+          "name": "Infused Inferno Staff",
+          "trait": "Infused",
+          "enchant": "Flame Enchantment",
+          "weaponType": "Inferno Staff"
+        }
+      ],
+      "sets": [
+        {
+          "name": "Julianos",
+          "equipped": 5,
+          "max": 5
+        },
+        {
+          "name": "Mother's Sorrow",
+          "equipped": 5,
+          "max": 5
+        }
+      ],
+      "skillBars": {
+        "front": [
+          {
+            "slot": 3,
+            "name": "Crystal Fragments"
+          },
+          {
+            "slot": 4,
+            "name": "Streak"
+          },
+          {
+            "slot": 5,
+            "name": "Daedric Prey"
+          },
+          {
+            "slot": 8,
+            "name": "Overload"
+          }
+        ],
+        "back": [
+          {
+            "slot": 3,
+            "name": "Force Pulse"
+          },
+          {
+            "slot": 4,
+            "name": "Boundless Storm"
+          },
+          {
+            "slot": 8,
+            "name": "Overload"
+          }
+        ]
+      },
+      "champion": [
+        {
+          "slot": 5,
+          "name": "Elfborn"
+        },
+        {
+          "slot": 6,
+          "name": "Fighting Finesse"
+        },
+        {
+          "slot": 9,
+          "name": "Boundless Vitality"
+        }
+      ],
+      "author": "AI Build Advisor",
+      "notes": "Example entry that shows the file format. Not tested in game - replace it with real builds.",
+      "goal": "dps",
+      "content": "dungeon",
+      "archetype": "Magicka Sorcerer",
+      "class": "Sorcerer",
+      "level": 50,
+      "championPoints": 1600,
+      "mundus": "Boon: The Mage",
+      "tags": [
+        "example",
+        "magicka",
+        "pve"
+      ],
+      "stats": {
+        "maxHealth": 18500,
+        "maxMagicka": 38000,
+        "maxStamina": 12000,
+        "weaponDamage": 1100,
+        "spellDamage": 5600,
+        "spellCritical": 4300,
+        "spellPenetration": 17800
+      },
+      "attributes": {
+        "health": 0,
+        "magicka": 64,
+        "stamina": 0
+      }
+    },
+    {
+      "name": "Example: Stamina Dragonknight (trial DPS)",
+      "gear": [
+        {
+          "slot": "head",
+          "name": "Kinra's Wrath Helmet",
+          "set": "Kinras's Wrath",
+          "trait": "Divines",
+          "enchant": "Glyph of Weapon Damage",
+          "armorType": "Medium"
+        },
+        {
+          "slot": "chest",
+          "name": "Kinra's Wrath Jack",
+          "set": "Kinras's Wrath",
+          "trait": "Divines",
+          "enchant": "Glyph of Health",
+          "armorType": "Medium"
+        },
+        {
+          "slot": "mainHand",
+          "name": "Slimecraw Dagger",
+          "set": "Slimecraw",
+          "trait": "Sharpened",
+          "enchant": "Flame Enchantment",
+          "weaponType": "Dagger"
+        },
+        {
+          "slot": "offHand",
+          "name": "Slimecraw Dagger",
+          "set": "Slimecraw",
+          "trait": "Nirnhoned",
+          "enchant": "Berserker Enchantment",
+          "weaponType": "Dagger"
+        }
+      ],
+      "sets": [
+        {
+          "name": "Kinras's Wrath",
+          "equipped": 5,
+          "max": 5
+        },
+        {
+          "name": "Deadly Strike",
+          "equipped": 5,
+          "max": 5
+        },
+        {
+          "name": "Slimecraw",
+          "equipped": 2,
+          "max": 2
+        }
+      ],
+      "skillBars": {
+        "front": [
+          {
+            "slot": 3,
+            "name": "Molten Whip"
+          },
+          {
+            "slot": 4,
+            "name": "Barbed Trap"
+          },
+          {
+            "slot": 5,
+            "name": "Flames of Oblivion"
+          },
+          {
+            "slot": 6,
+            "name": "Engulfing Flames"
+          },
+          {
+            "slot": 7,
+            "name": "Noxious Breath"
+          },
+          {
+            "slot": 8,
+            "name": "Dragonknight Standard"
+          }
+        ],
+        "back": [
+          {
+            "slot": 3,
+            "name": "Burning Talons"
+          },
+          {
+            "slot": 4,
+            "name": "Venomous Claw"
+          },
+          {
+            "slot": 5,
+            "name": "Stone Giant"
+          },
+          {
+            "slot": 8,
+            "name": "Dragon Leap"
+          }
+        ]
+      },
+      "champion": [
+        {
+          "slot": 5,
+          "name": "Exploiter"
+        },
+        {
+          "slot": 6,
+          "name": "Backstabber"
+        },
+        {
+          "slot": 7,
+          "name": "Fortune's Favor"
+        },
+        {
+          "slot": 9,
+          "name": "Boundless Vitality"
+        }
+      ],
+      "author": "AI Build Advisor",
+      "notes": "Example entry that shows the file format. Not tested in game - replace it with real builds.",
+      "goal": "dps",
+      "content": "trial",
+      "archetype": "Stamina Dragonknight",
+      "class": "Dragonknight",
+      "level": 50,
+      "championPoints": 1800,
+      "mundus": "Boon: The Warrior",
+      "food": "Orzorga's Red Frothgar",
+      "tags": [
+        "example",
+        "stamina",
+        "pve"
+      ],
+      "stats": {
+        "maxHealth": 21500,
+        "maxMagicka": 14200,
+        "maxStamina": 37500,
+        "weaponDamage": 5400,
+        "spellDamage": 1200,
+        "weaponCritical": 4100,
+        "physPenetration": 18200
+      },
+      "attributes": {
+        "health": 12,
+        "magicka": 0,
+        "stamina": 52
+      }
+    }
+  ]
+}

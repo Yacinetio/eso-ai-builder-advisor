@@ -1,0 +1,57 @@
+{
+  "name": "Example: Stamina Dragonknight (trial DPS)",
+  "author": "AI Build Advisor",
+  "notes": "Example entry that shows the file format. Not tested in game - replace it with real builds.",
+  "goal": "dps",
+  "content": "trial",
+  "archetype": "Stamina Dragonknight",
+  "tags": ["example", "stamina", "pve"],
+  "class": "Dragonknight",
+  "level": 50,
+  "championPoints": 1800,
+  "mundus": "Boon: The Warrior",
+  "food": "Orzorga's Red Frothgar",
+  "attributes": { "health": 12, "magicka": 0, "stamina": 52 },
+  "stats": {
+    "maxHealth": 21500,
+    "maxMagicka": 14200,
+    "maxStamina": 37500,
+    "weaponDamage": 5400,
+    "spellDamage": 1200,
+    "weaponCritical": 4100,
+    "physPenetration": 18200
+  },
+  "sets": [
+    { "name": "Kinras's Wrath", "equipped": 5, "max": 5 },
+    { "name": "Deadly Strike", "equipped": 5, "max": 5 },
+    { "name": "Slimecraw", "equipped": 2, "max": 2 }
+  ],
+  "gear": [
+    { "slot": "head", "name": "Kinra's Wrath Helmet", "set": "Kinras's Wrath", "trait": "Divines", "enchant": "Glyph of Weapon Damage", "armorType": "Medium" },
+    { "slot": "chest", "name": "Kinra's Wrath Jack", "set": "Kinras's Wrath", "trait": "Divines", "enchant": "Glyph of Health", "armorType": "Medium" },
+    { "slot": "mainHand", "name": "Slimecraw Dagger", "set": "Slimecraw", "trait": "Sharpened", "enchant": "Flame Enchantment", "weaponType": "Dagger" },
+    { "slot": "offHand", "name": "Slimecraw Dagger", "set": "Slimecraw", "trait": "Nirnhoned", "enchant": "Berserker Enchantment", "weaponType": "Dagger" }
+  ],
+  "skillBars": {
+    "front": [
+      { "slot": 3, "name": "Molten Whip" },
+      { "slot": 4, "name": "Barbed Trap" },
+      { "slot": 5, "name": "Flames of Oblivion" },
+      { "slot": 6, "name": "Engulfing Flames" },
+      { "slot": 7, "name": "Noxious Breath" },
+      { "slot": 8, "name": "Dragonknight Standard" }
+    ],
+    "back": [
+      { "slot": 3, "name": "Burning Talons" },
+      { "slot": 4, "name": "Venomous Claw" },
+      { "slot": 5, "name": "Stone Giant" },
+      { "slot": 8, "name": "Dragon Leap" }
+    ]
+  },
+  "champion": [
+    { "slot": 5, "name": "Exploiter" },
+    { "slot": 6, "name": "Backstabber" },
+    { "slot": 7, "name": "Fortune's Favor" },
+    { "slot": 9, "name": "Boundless Vitality" }
+  ]
+}
