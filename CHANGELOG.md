@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Support** tab (last in the menu, `/aiba support`): thank the authors (mail gold or a Crown Store gift to @Garokt) and contact us for ideas, enhancements and bugs (in-game mail or GitHub issues). The thank-you popup can be turned on or off there.
 - Thank-you popup after your first AI analysis (then every 5th): optionally mail gold or gift a Crown Store item to @Garokt. "Don't ask again" turns it off; **Support the addon** on the AI Advice page or `/aiba support` opens it any time.
 - **Analyze only this** on the Character, Gear & Sets, Skills and Champion tabs: the AI reviews only that part (your Advisor choice is kept), and the tab then lists its own suggestions with the expected gain of each change. Results open on the same tab.
 - `aiba library eso-hub` (`--class warden`, `--force`): imports the top builds of every class from eso-hub.com into the **Library**, with ESO-Hub's permission. Each build keeps its author ("by <author> (eso-hub.com)") and an **Open guide** button back to the full guide. Downloads are slow on purpose (one page every 1.5 s) and cached, so later runs only fetch new builds.

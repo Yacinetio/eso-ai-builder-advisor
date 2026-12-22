@@ -155,10 +155,32 @@ test("a thank-you popup follows the first analysis and can be turned off", () =>
 
   finish();
   assert.equal(vm.eval("tostring(__controls.AIBA_Modal.hidden)"), "true", "not after every analysis");
-  vm.click("Support the addon");
-  assert.match(vm.windowText(), /Enjoying AI Build Advisor\?/);
+  vm.run("AIBuildAdvisor.UI.ShowSupport()");
   vm.click("Don't ask again");
   assert.equal(vm.eval("tostring(AIBuildAdvisor.sv.support.hidden)"), "true");
   for (let i = 0; i < 5; i++) finish();
   assert.equal(vm.eval("tostring(__controls.AIBA_Modal.hidden)"), "true");
+});
+
+test("the Support tab thanks the authors and offers contact for enhancements", () => {
+  const vm = new EsoVm();
+  vm.loadAddon();
+  vm.start();
+  vm.run('SLASH_COMMANDS["/aiba"]("support")');
+  const text = vm.windowText();
+  assert.match(text, /Thank the authors/);
+  assert.match(text, /@Garokt/);
+  assert.match(text, /Ideas, enhancements and bugs/);
+  vm.click("Open GitHub issues");
+  assert.equal(vm.eval("__log.urls[#__log.urls]"), "https://github.com/Yacinetio/eso-ai-builder-advisor/issues");
+  vm.open("support");
+  vm.click("Mail an idea");
+  assert.equal(vm.eval("__log.mail.to"), "@Garokt");
+  assert.equal(vm.eval("__log.mail.subject"), "AI Build Advisor - idea");
+  vm.open("support");
+  vm.click("Don't show it again");
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.sv.support.hidden)"), "true");
+  assert.match(vm.windowText(), /Turned off/);
+  vm.click("Show it again");
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.sv.support.hidden)"), "false");
 });

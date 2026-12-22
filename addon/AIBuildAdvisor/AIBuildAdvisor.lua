@@ -263,10 +263,10 @@ function ADDON.MarkResponseSeen(response)
     end
 end
 
-function ADDON.SupportByMail()
+function ADDON.SupportByMail(subject)
     ADDON.UI.Close()
     if MAIL_SEND and type(MAIL_SEND.ComposeMailTo) == "function" then
-        MAIL_SEND:ComposeMailTo(ADDON.SUPPORT_ACCOUNT, "AI Build Advisor - thank you")
+        MAIL_SEND:ComposeMailTo(ADDON.SUPPORT_ACCOUNT, subject or "AI Build Advisor - thank you")
     else
         ADDON.Print(ADDON.L("SUPPORT_MAIL_MANUAL", ADDON.SUPPORT_ACCOUNT))
     end
@@ -326,7 +326,7 @@ local function HandleSlashCommand(args)
     elseif command == "settings" then
         ADDON.Settings.Open()
     elseif command == "support" then
-        ADDON.UI.ShowSupport()
+        ADDON.UI.Open("support")
     elseif command == "mouse" then
         ADDON.UI.ToggleMouseDebug()
     else

@@ -5,7 +5,7 @@ local T = ADDON.Theme
 local Pages = {}
 ADDON.Pages = Pages
 
-Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare", "builds", "versus", "library" }
+Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare", "builds", "versus", "library", "support" }
 Pages.filter = "all"
 Pages.hideDone = false
 
@@ -1028,8 +1028,8 @@ local function RenderAdviceResults(canvas, response)
     end
     canvas:Space(10)
     local support = canvas:Get("support", function(p) return T.Button(p, "", 190, 30, "ghost") end)
-    T.ConfigureButton(support, L("Support the addon"), "ghost", function() UI().ShowSupport() end, true,
-        L("Optional: send gold or a Crown Store gift to %s.", ADDON.SUPPORT_ACCOUNT))
+    T.ConfigureButton(support, L("Support the addon"), "ghost", function() UI().ShowPage("support") end, true,
+        L("Thank the authors or send us an idea."))
     canvas:Place(support, 0, canvas.y)
     canvas.y = canvas.y + 40
 
@@ -2041,6 +2041,47 @@ local function RenderLibrary(canvas)
 end
 
 -- ---------------------------------------------------------------------------
+-- Page: Support & contact
+-- ---------------------------------------------------------------------------
+local ISSUES_URL = "https://github.com/Yacinetio/eso-ai-builder-advisor/issues"
+
+local function RenderSupport(canvas)
+    local author = ADDON.SUPPORT_ACCOUNT
+    InfoCard(canvas, "supThanks", {
+        icon = T.ICONS.crown, title = L("Thank the authors"),
+        body = L("AI Build Advisor is free and made in our spare time. If it helped you, you can send some gold by mail or gift something from the Crown Store to %s.", T.Hex("gold", author))
+            .. "\n" .. T.Hex("muted", L("Completely optional - every feature stays free. Thank you!")),
+        center = T.COLORS.cardActive, edge = T.COLORS.gold,
+        button = { label = L("Mail gold"), onClick = function() ADDON.SupportByMail() end,
+            tooltip = L("Opens a new mail to %s. You choose the amount.", author) },
+        button2 = { label = L("Crown Store gift"), style = "secondary", onClick = ADDON.SupportByGift,
+            tooltip = L("Opens the Crown Store. Choose an item, press Gift and enter %s.", author) },
+    })
+
+    InfoCard(canvas, "supContact", {
+        icon = T.ICONS.support, title = L("Ideas, enhancements and bugs"),
+        body = L("Missing a feature, found a bug or have an idea to make the advice better? Contact us - every message is read.") .. "\n"
+            .. L("In game: mail %s.", T.Hex("gold", author)) .. "\n"
+            .. L("Online: open an issue on GitHub (the page opens in your browser)."),
+        button = { label = L("Mail an idea"), onClick = function() ADDON.SupportByMail("AI Build Advisor - idea") end,
+            tooltip = L("Opens a new mail to %s.", author) },
+        button2 = { label = L("Open GitHub issues"), style = "secondary", onClick = function() RequestOpenUnsafeURL(ISSUES_URL) end,
+            tooltip = ISSUES_URL },
+    })
+
+    local support = ADDON.sv.support
+    canvas:Section("supPopup", L("Thank-you popup"),
+        support.hidden and L("Turned off") or L("Shown after your first analysis, then every %d", ADDON.SUPPORT_EVERY))
+    local toggle = canvas:Get("supToggle", function(p) return T.Button(p, "", 220, 32, "ghost") end)
+    T.ConfigureButton(toggle, support.hidden and L("Show it again") or L("Don't show it again"), "ghost", function()
+        support.hidden = not support.hidden
+        UI().Refresh()
+    end, true)
+    canvas:Place(toggle, 0, canvas.y)
+    canvas.y = canvas.y + 44
+end
+
+-- ---------------------------------------------------------------------------
 -- Page definitions (title and subtitle are translated when shown)
 -- ---------------------------------------------------------------------------
 Pages.DEFS = {
@@ -2079,6 +2120,10 @@ Pages.DEFS = {
     library = {
         title = "Library", subtitle = "Builds shared by the community - add one with a click",
         icon = T.ICONS.library, render = RenderLibrary,
+    },
+    support = {
+        title = "Support", subtitle = "Thank the authors or contact us for enhancements",
+        icon = T.ICONS.support, render = RenderSupport,
     },
     advice = {
         title = "AI Advice", subtitle = "Personalized recommendations for your goal",
