@@ -1,0 +1,17 @@
+## Title: |cDDBB6BAI Build Advisor|r
+## Author: eso-ai-build-advisor
+## Version: 0.1.0
+## AddOnVersion: 1
+## APIVersion: 101047 101048
+## Description: Review your build (gear, sets, skills, passives, champion points) and get AI recommendations for your goal, directly in game. Requires the companion app.
+## SavedVariables: AIBuildAdvisor_SV
+
+# Data files are written by the companion app. They are only read when the UI loads (/reloadui).
+Data/Status.lua
+Data/Response.lua
+
+AIBuildAdvisor.lua
+Collector.lua
+Theme.lua
+Pages.lua
+UI.lua

@@ -1,0 +1,101 @@
+# AI Build Advisor for The Elder Scrolls Online
+
+Review your character in game and ask an AI how to improve it for your goal.
+
+1. Press **Connect AI** in the addon. Your browser opens the provider's sign-in page (OpenRouter OAuth PKCE). The addon then shows **Connected**.
+2. Browse your build by category: **Character**, **Gear & Sets**, **Skills**, **Champion**.
+3. In **Build Advisor**, pick a goal (DPS / Tank / Healer / Hybrid), the content you play, and how much you are willing to change:
+   - **Fine-tune**: keep everything, small swaps only.
+   - **Rework**: swap a set or a few skills.
+   - **Full rebuild**: anything goes.
+4. Press **Analyze my build**. The companion app sends your build to the AI.
+5. Read the results in **AI Advice**:
+   - suggestions are color-coded by priority, filterable by category, and can be ticked off as you apply them;
+   - each suggestion shows **current → change to** and the reason.
+
+```
+┌──────────── ESO client ────────────┐         ┌──────── Companion (Node) ────────┐
+│ AIBuildAdvisor addon (Lua)         │         │ aiba watch                       │
+│  Collector → SavedVariables ───────┼──file──▶│  reads request ─▶ AI provider    │
+│  UI  ◀── Data/Response.lua ◀───────┼──file───┤  writes response                 │
+│  Connect AI → browser ─────────────┼──http──▶│  localhost:47823 OAuth PKCE      │
+└────────────────────────────────────┘         └──────────────────────────────────┘
+```
+
+ESO addons cannot make network calls. A small companion app on your PC therefore does the AI work. Data moves through files, and the UI reloads briefly when you send a build and when you load the results. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Install
+
+Requirements: ESO on PC/Mac and Node.js 20 or newer.
+
+```powershell
+cd companion
+npm install
+npm run build
+npm link              # makes the "aiba" command available (optional)
+
+aiba install-addon    # copies the addon into Documents\Elder Scrolls Online\live\AddOns
+aiba doctor           # checks paths and connection
+aiba watch            # keep this running while you play
+```
+
+In game, enable **AI Build Advisor** in the AddOns menu, then:
+- type `/aiba`,
+- or bind a key under *Controls → AI Build Advisor*,
+- or click the floating launcher button.
+
+### Companion commands
+
+| Command | What it does |
+|---|---|
+| `aiba watch` | Runs the local auth server and answers analysis requests automatically |
+| `aiba connect` / `aiba disconnect` | Connects or disconnects OpenRouter from the terminal |
+| `aiba analyze [--force]` | Answers the latest request once |
+| `aiba install-addon` | Installs or updates the addon (keeps your Data files) |
+| `aiba doctor` | Shows the detected folders and connection state |
+
+Options:
+- `--eso-dir <dir>`: your ESO folder, e.g. `...\Elder Scrolls Online\liveeu`.
+- `--model <id>`: the model to use, default `openrouter/auto`.
+- `--port <n>`: the local server port, default `47823`.
+
+Environment variables:
+- `AIBA_ESO_DIR`, `AIBA_MODEL`, `AIBA_PORT`: same as the options above.
+- `AIBA_BASE_URL` + `AIBA_API_KEY`: any OpenAI-compatible endpoint, such as a local Ollama or LM Studio.
+- `OPENAI_API_KEY`: use OpenAI directly.
+
+### In-game commands
+
+| Command | Opens or does |
+|---|---|
+| `/aiba` | Toggle the window |
+| `/aiba character`, `gear`, `skills`, `champion`, `advice` | Open that page |
+| `/aiba connect` | Start the AI sign-in |
+| `/aiba analyze` | Send the build with the saved preferences |
+| `/aiba launcher` | Show or hide the floating button |
+
+## Privacy
+
+- The data sent is your character export only:
+  - gear, sets, skills, passives, champion points, attributes, stats and buffs;
+  - character name, class, race and level.
+- No account data, chat or friends are sent.
+- The API key stays in `%APPDATA%\eso-ai-build-advisor\credentials.json` on your PC and is billed to your own OpenRouter account.
+- The local server only listens on `127.0.0.1` / `::1`.
+
+## Development
+
+```powershell
+cd companion
+npm test            # unit tests + headless end-to-end test of the addon UI (fengari Lua VM + strict ESO API mock)
+npm run check:lua   # Lua 5.1 syntax check and global-leak check for the addon
+```
+
+Project layout:
+- `addon/AIBuildAdvisor`: the ESO addon.
+- `companion/src`: the companion CLI.
+- `companion/test/esoMock`: the ESO API mock used by the tests.
+
+The plan is in [ROADMAP.md](ROADMAP.md).
+
+> AI advice can be wrong or outdated after balance patches. This project is not affiliated with ZeniMax Online Studios or Bethesda.

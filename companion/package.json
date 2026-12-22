@@ -1,0 +1,25 @@
+{
+  "name": "eso-ai-build-advisor-companion",
+  "version": "0.1.0",
+  "description": "Companion app for the AI Build Advisor ESO addon: AI sign-in, build analysis and in-game result delivery.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "aiba": "dist/src/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test dist/test/",
+    "check:lua": "node scripts/check-lua.mjs",
+    "start": "node dist/src/cli.js watch"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "fengari": "^0.1.4",
+    "luaparse": "^0.3.1",
+    "typescript": "^5.6.0"
+  }
+}

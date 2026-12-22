@@ -1,0 +1,449 @@
+AIBuildAdvisor = AIBuildAdvisor or {}
+local ADDON = AIBuildAdvisor
+local T = ADDON.Theme
+
+local UI = {}
+ADDON.UI = UI
+
+local SCENE_NAME = "aibaAdvisorScene"
+local WIDTH, HEIGHT = 980, 700
+local HEADER_H = 76
+local SIDEBAR_W = 220
+local PAD = 24
+local PAGE_HEADER_H = 64
+local FOOTER_H = 40
+local CONTENT_W = WIDTH - SIDEBAR_W - PAD * 2
+local CANVAS_W = CONTENT_W - 22 -- room for the scrollbar
+
+UI.CANVAS_WIDTH = CANVAS_W
+UI.pages = {}
+UI.navButtons = {}
+UI.currentPage = nil
+
+local wm = WINDOW_MANAGER
+
+-- ---------------------------------------------------------------------------
+-- Header
+-- ---------------------------------------------------------------------------
+local function CreateHeader(win)
+    local header = T.Panel(win, T.COLORS.header, { 0, 0, 0, 0 })
+    header:SetAnchor(TOPLEFT, win, TOPLEFT, 1, 1)
+    header:SetAnchor(TOPRIGHT, win, TOPRIGHT, -1, 1)
+    header:SetHeight(HEADER_H)
+
+    local accent = T.Rect(header, T.COLORS.gold)
+    accent:SetAnchor(BOTTOMLEFT, header, BOTTOMLEFT, 0, 0)
+    accent:SetAnchor(BOTTOMRIGHT, header, BOTTOMRIGHT, 0, 0)
+    accent:SetHeight(2)
+    if accent.SetGradientColors then
+        accent:SetGradientColors(ORIENTATION_HORIZONTAL, 0.86, 0.73, 0.42, 1, 0.86, 0.73, 0.42, 0)
+    end
+
+    local logo = T.Texture(header, T.ICONS.logo, 52)
+    logo:SetColor(T.Unpack(T.COLORS.gold))
+    logo:SetAnchor(LEFT, header, LEFT, 16, 0)
+
+    local title = T.Label(header, T.FONTS.title, T.COLORS.gold)
+    title:SetText(ADDON.displayName)
+    title:SetAnchor(TOPLEFT, logo, TOPRIGHT, 12, 2)
+
+    local subtitle = T.Label(header, T.FONTS.small, T.COLORS.muted)
+    subtitle:SetText("Your personal ESO theorycrafter, powered by AI")
+    subtitle:SetAnchor(TOPLEFT, title, BOTTOMLEFT, 0, 0)
+
+    local close = wm:CreateControlFromVirtual("AIBA_WindowClose", header, "ZO_CloseButton")
+    close:SetAnchor(TOPRIGHT, header, TOPRIGHT, -12, 12)
+    close:SetHandler("OnClicked", function() UI.Close() end)
+
+    -- Connection badge: colored dot + provider text.
+    UI.connectionPill = T.Panel(header, T.COLORS.card, T.COLORS.border)
+    UI.connectionPill:SetAnchor(RIGHT, header, RIGHT, -56, 0)
+    UI.connectionPill:SetHeight(32)
+    UI.connectionPill:SetMouseEnabled(true)
+    UI.connectionDot = T.Rect(UI.connectionPill, T.COLORS.bad)
+    UI.connectionDot:SetDimensions(10, 10)
+    UI.connectionDot:SetAnchor(LEFT, UI.connectionPill, LEFT, 12, 0)
+    UI.connectionText = T.Label(UI.connectionPill, T.FONTS.small)
+    UI.connectionText:SetAnchor(LEFT, UI.connectionDot, RIGHT, 8, -1)
+    T.Tooltip(UI.connectionPill, function()
+        local status = ADDON.GetStatus()
+        if not status then return "Companion app not detected. Start it, then /reloadui." end
+        local lines = { status.connected and "Connected" or "Not connected" }
+        if status.model then lines[#lines + 1] = "Model: " .. tostring(status.model) end
+        if status.companionVersion then lines[#lines + 1] = "Companion v" .. tostring(status.companionVersion) end
+        return table.concat(lines, "\n")
+    end)
+end
+
+function UI.RefreshConnection()
+    local status = ADDON.GetStatus()
+    local color, text
+    if not status then
+        color, text = T.COLORS.bad, "Companion offline"
+    elseif status.connected then
+        color, text = T.COLORS.ok, "Connected - " .. tostring(status.provider or "AI")
+    else
+        color, text = T.COLORS.warn, "Not connected"
+    end
+    UI.connectionDot:SetColor(T.Unpack(color))
+    UI.connectionText:SetText(text)
+    UI.connectionText:SetColor(T.Unpack(color))
+    UI.connectionPill:SetWidth(UI.connectionText:GetTextWidth() + 44)
+end
+
+-- ---------------------------------------------------------------------------
+-- Sidebar navigation
+-- ---------------------------------------------------------------------------
+local function CreateNavButton(sidebar, pageId, def, index)
+    local button = T.Panel(sidebar, { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
+    button:SetDimensions(SIDEBAR_W - 24, 48)
+    button:SetAnchor(TOPLEFT, sidebar, TOPLEFT, 12, 16 + (index - 1) * 54)
+    button:SetMouseEnabled(true)
+
+    button.stripe = T.Rect(button, T.COLORS.gold)
+    button.stripe:SetDimensions(3, 48)
+    button.stripe:SetAnchor(LEFT, button, LEFT, 0, 0)
+
+    button.icon = T.Texture(button, def.icon, 32)
+    button.icon:SetAnchor(LEFT, button, LEFT, 14, 0)
+
+    button.label = T.Label(button, T.FONTS.h3)
+    button.label:SetText(def.navLabel or def.title)
+    button.label:SetAnchor(LEFT, button.icon, RIGHT, 10, -1)
+
+    button.badge = T.Pill(button)
+    button.badge:SetAnchor(RIGHT, button, RIGHT, -10, 0)
+    button.badge:SetHidden(true)
+
+    local function refresh(self)
+        local active = UI.currentPage == pageId
+        if active then
+            T.SetPanelColors(self, T.COLORS.cardActive, { 0, 0, 0, 0 })
+        elseif self.hover then
+            T.SetPanelColors(self, T.COLORS.cardHover, { 0, 0, 0, 0 })
+        else
+            T.SetPanelColors(self, { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
+        end
+        self.stripe:SetHidden(not active)
+        self.icon:SetColor(T.Unpack(active and T.COLORS.gold or T.COLORS.muted))
+        self.label:SetColor(T.Unpack(active and T.COLORS.gold or T.COLORS.text))
+    end
+    button.aibaRefresh = refresh
+    button:SetHandler("OnMouseEnter", function(self) self.hover = true; refresh(self) end)
+    button:SetHandler("OnMouseExit", function(self) self.hover = false; refresh(self) end)
+    button:SetHandler("OnMouseUp", function(_, mouseButton, upInside)
+        if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT then
+            T.Click()
+            UI.ShowPage(pageId)
+        end
+    end)
+    return button
+end
+
+local function CreateSidebar(win)
+    local sidebar = T.Panel(win, T.COLORS.sidebar, { 0, 0, 0, 0 })
+    sidebar:SetAnchor(TOPLEFT, win, TOPLEFT, 1, HEADER_H + 1)
+    sidebar:SetAnchor(BOTTOMLEFT, win, BOTTOMLEFT, 1, -1)
+    sidebar:SetWidth(SIDEBAR_W)
+
+    local divider = T.Rect(sidebar, T.COLORS.border)
+    divider:SetAnchor(TOPRIGHT, sidebar, TOPRIGHT, 0, 0)
+    divider:SetAnchor(BOTTOMRIGHT, sidebar, BOTTOMRIGHT, 0, 0)
+    divider:SetWidth(1)
+
+    for index, pageId in ipairs(ADDON.Pages.ORDER) do
+        UI.navButtons[pageId] = CreateNavButton(sidebar, pageId, ADDON.Pages.DEFS[pageId], index)
+    end
+
+    local version = T.Label(sidebar, T.FONTS.tiny, T.COLORS.muted)
+    version:SetText("v" .. ADDON.version .. "  -  /aiba for commands")
+    version:SetAnchor(BOTTOMLEFT, sidebar, BOTTOMLEFT, 16, -12)
+
+    UI.sidebarConnect = T.Button(sidebar, "Connect AI", SIDEBAR_W - 32, 34, "secondary", ADDON.ConnectAI)
+    UI.sidebarConnect:SetAnchor(BOTTOMLEFT, version, TOPLEFT, 0, -10)
+end
+
+function UI.RefreshNav()
+    for pageId, button in pairs(UI.navButtons) do
+        button:aibaRefresh()
+        local badge = ADDON.Pages.DEFS[pageId].badge and ADDON.Pages.DEFS[pageId].badge()
+        if badge then
+            T.SetPill(button.badge, badge.text, badge.color)
+            button.badge:SetHidden(false)
+        else
+            button.badge:SetHidden(true)
+        end
+    end
+    local connected = ADDON.IsConnected()
+    T.ConfigureButton(UI.sidebarConnect, connected and "Reconnect AI" or "Connect AI",
+        connected and "ghost" or "primary", nil, true,
+        "Opens the sign-in page of your AI provider in your browser.")
+end
+
+-- ---------------------------------------------------------------------------
+-- Content area: page header + one scroll container per page
+-- ---------------------------------------------------------------------------
+local function CreateContent(win)
+    local content = wm:CreateControl("AIBA_Content", win, CT_CONTROL)
+    content:SetAnchor(TOPLEFT, win, TOPLEFT, SIDEBAR_W + PAD, HEADER_H + 12)
+    content:SetAnchor(BOTTOMRIGHT, win, BOTTOMRIGHT, -PAD, -FOOTER_H)
+    UI.content = content
+
+    UI.pageIcon = T.Texture(content, nil, 40)
+    UI.pageIcon:SetColor(T.Unpack(T.COLORS.gold))
+    UI.pageIcon:SetAnchor(TOPLEFT, content, TOPLEFT, 0, 4)
+    UI.pageTitle = T.Label(content, T.FONTS.h1, T.COLORS.text)
+    UI.pageTitle:SetAnchor(TOPLEFT, UI.pageIcon, TOPRIGHT, 12, -2)
+    UI.pageSubtitle = T.Label(content, T.FONTS.small, T.COLORS.muted)
+    UI.pageSubtitle:SetAnchor(TOPLEFT, UI.pageTitle, BOTTOMLEFT, 0, 2)
+
+    UI.pageAction = T.Button(content, "", 170, 34, "secondary")
+    UI.pageAction:SetAnchor(TOPRIGHT, content, TOPRIGHT, 0, 6)
+    UI.pageAction:SetHidden(true)
+
+    for _, pageId in ipairs(ADDON.Pages.ORDER) do
+        local scroll = wm:CreateControlFromVirtual("AIBA_Scroll_" .. pageId, content, "ZO_ScrollContainer")
+        scroll:SetAnchor(TOPLEFT, content, TOPLEFT, 0, PAGE_HEADER_H)
+        scroll:SetAnchor(BOTTOMRIGHT, content, BOTTOMRIGHT, 0, 0)
+        scroll:SetHidden(true)
+        local child = scroll:GetNamedChild("ScrollChild")
+        child:SetWidth(CANVAS_W)
+        UI.pages[pageId] = { scroll = scroll, canvas = T.NewCanvas(child, CANVAS_W) }
+    end
+end
+
+-- Footer toast line for short feedback messages.
+local function CreateFooter(win)
+    UI.toast = T.Label(win, T.FONTS.small, T.COLORS.muted)
+    UI.toast:SetAnchor(BOTTOMLEFT, win, BOTTOMLEFT, SIDEBAR_W + PAD, -12)
+end
+
+local toastToken = 0
+function UI.Toast(text, colorName)
+    toastToken = toastToken + 1
+    local token = toastToken
+    UI.toast:SetText(text)
+    UI.toast:SetColor(T.Unpack(T.COLORS[colorName or "muted"]))
+    zo_callLater(function()
+        if token == toastToken then UI.toast:SetText("") end
+    end, 5000)
+end
+
+-- ---------------------------------------------------------------------------
+-- Confirmation modal (dims the window)
+-- ---------------------------------------------------------------------------
+local function CreateModal(win)
+    local overlay = T.Panel(win, T.COLORS.overlay, { 0, 0, 0, 0 })
+    overlay:SetAnchorFill(win)
+    overlay:SetMouseEnabled(true) -- swallow clicks behind the dialog
+    overlay:SetDrawLevel(50)
+    overlay:SetHidden(true)
+    UI.modal = overlay
+
+    local box = T.Panel(overlay, T.COLORS.header, T.COLORS.gold)
+    box:SetDimensions(480, 230)
+    box:SetAnchor(CENTER, overlay, CENTER, 0, 0)
+
+    UI.modalTitle = T.Label(box, T.FONTS.h1, T.COLORS.gold)
+    UI.modalTitle:SetAnchor(TOPLEFT, box, TOPLEFT, 24, 20)
+    UI.modalText = T.Label(box, T.FONTS.body, T.COLORS.text)
+    UI.modalText:SetAnchor(TOPLEFT, UI.modalTitle, BOTTOMLEFT, 0, 12)
+    UI.modalText:SetWidth(432)
+
+    UI.modalCancel = T.Button(box, "Cancel", 140, 36, "ghost", function() overlay:SetHidden(true) end)
+    UI.modalCancel:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -180, -20)
+    UI.modalConfirm = T.Button(box, "Confirm", 150, 36, "primary")
+    UI.modalConfirm:SetAnchor(BOTTOMRIGHT, box, BOTTOMRIGHT, -20, -20)
+end
+
+function UI.Confirm(title, text, confirmLabel, onConfirm)
+    UI.modalTitle:SetText(title)
+    UI.modalText:SetText(text)
+    T.ConfigureButton(UI.modalConfirm, confirmLabel, "primary", function()
+        UI.modal:SetHidden(true)
+        onConfirm()
+    end)
+    UI.modal:SetHidden(false)
+end
+
+-- ---------------------------------------------------------------------------
+-- Floating launcher button (HUD only)
+-- ---------------------------------------------------------------------------
+local function CreateLauncher()
+    local launcher = wm:CreateTopLevelWindow("AIBA_Launcher")
+    launcher:SetDimensions(54, 54)
+    launcher:SetMouseEnabled(true)
+    launcher:SetMovable(true)
+    launcher:SetClampedToScreen(true)
+    local pos = ADDON.sv.launcher
+    if pos.x and pos.y then
+        launcher:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, pos.x, pos.y)
+    else
+        launcher:SetAnchor(RIGHT, GuiRoot, RIGHT, -40, -120)
+    end
+
+    local frame = T.Panel(launcher, T.COLORS.header, T.COLORS.gold)
+    frame:SetAnchorFill(launcher)
+    local icon = T.Texture(launcher, T.ICONS.logo, 40)
+    icon:SetColor(T.Unpack(T.COLORS.gold))
+    icon:SetAnchor(CENTER, launcher, CENTER, 0, 0)
+
+    UI.launcherBadge = T.Rect(launcher, T.COLORS.ok)
+    UI.launcherBadge:SetDimensions(12, 12)
+    UI.launcherBadge:SetAnchor(TOPRIGHT, launcher, TOPRIGHT, -3, 3)
+
+    launcher:SetHandler("OnMoveStop", function(self)
+        ADDON.sv.launcher.x, ADDON.sv.launcher.y = self:GetLeft(), self:GetTop()
+    end)
+    launcher:SetHandler("OnMouseEnter", function(self)
+        frame:SetCenterColor(T.Unpack(T.COLORS.cardActive))
+        InitializeTooltip(InformationTooltip, self, LEFT, -6, 0)
+        SetTooltipText(InformationTooltip, ADDON.displayName .. "\n|c9E9A8FClick to open, drag to move. /aiba launcher to hide.|r")
+    end)
+    launcher:SetHandler("OnMouseExit", function()
+        frame:SetCenterColor(T.Unpack(T.COLORS.header))
+        ClearTooltip(InformationTooltip)
+    end)
+    launcher:SetHandler("OnMouseUp", function(_, mouseButton, upInside)
+        if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT then
+            T.Click()
+            UI.Toggle()
+        end
+    end)
+    UI.launcher = launcher
+
+    if ZO_HUDFadeSceneFragment and HUD_SCENE and HUD_UI_SCENE then
+        UI.launcherFragment = ZO_HUDFadeSceneFragment:New(launcher)
+        HUD_SCENE:AddFragment(UI.launcherFragment)
+        HUD_UI_SCENE:AddFragment(UI.launcherFragment)
+    end
+end
+
+function UI.RefreshLauncher()
+    if not UI.launcher then return end
+    local shown = ADDON.sv.launcher.shown
+    if UI.launcherFragment then
+        UI.launcherFragment:SetHiddenForReason("disabled", not shown)
+    else
+        UI.launcher:SetHidden(not shown)
+    end
+    local state = ADDON.GetRequestState()
+    UI.launcherBadge:SetHidden(not (ADDON.HasUnseenResults() or state == "waiting" or state == "analyzing"))
+    UI.launcherBadge:SetColor(T.Unpack(ADDON.HasUnseenResults() and T.COLORS.ok or T.COLORS.warn))
+end
+
+-- ---------------------------------------------------------------------------
+-- Window + scene
+-- ---------------------------------------------------------------------------
+function UI.Init()
+    local win = wm:CreateTopLevelWindow("AIBA_Window")
+    UI.window = win
+    win:SetDimensions(WIDTH, HEIGHT)
+    win:SetMouseEnabled(true)
+    win:SetMovable(true)
+    win:SetClampedToScreen(true)
+    win:SetHidden(true)
+    local pos = ADDON.sv.window
+    if pos and pos.x and pos.y then
+        win:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, pos.x, pos.y)
+    else
+        win:SetAnchor(CENTER, GuiRoot, CENTER, 0, 0)
+    end
+    win:SetHandler("OnMoveStop", function(self)
+        ADDON.sv.window = { x = self:GetLeft(), y = self:GetTop() }
+    end)
+
+    local background = T.Panel(win, T.COLORS.window, T.COLORS.gold)
+    background:SetAnchorFill(win)
+
+    CreateHeader(win)
+    CreateSidebar(win)
+    CreateContent(win)
+    CreateFooter(win)
+    CreateModal(win)
+    CreateLauncher()
+
+    -- A scene gives us the mouse cursor, Esc-to-close and proper hiding of the HUD.
+    if ZO_Scene and SCENE_MANAGER and ZO_SimpleSceneFragment then
+        local scene = ZO_Scene:New(SCENE_NAME, SCENE_MANAGER)
+        if FRAGMENT_GROUP and FRAGMENT_GROUP.MOUSE_DRIVEN_UI_WINDOW then
+            scene:AddFragmentGroup(FRAGMENT_GROUP.MOUSE_DRIVEN_UI_WINDOW)
+        end
+        scene:AddFragment(ZO_SimpleSceneFragment:New(win))
+        scene:RegisterCallback("StateChange", function(_, newState)
+            if newState == SCENE_SHOWING then UI.OnShowing() end
+        end)
+        UI.scene = scene
+    end
+
+    UI.ShowPage(ADDON.sv.lastPage or "advisor", true)
+end
+
+function UI.OnShowing()
+    UI.modal:SetHidden(true)
+    UI.Refresh()
+end
+
+function UI.IsOpen()
+    return not UI.window:IsHidden()
+end
+
+function UI.Open(pageId)
+    if pageId then UI.ShowPage(pageId, true) end
+    if UI.scene then
+        SCENE_MANAGER:Show(SCENE_NAME)
+    else
+        UI.window:SetHidden(false)
+        UI.OnShowing()
+    end
+end
+
+function UI.Close()
+    if UI.scene then
+        SCENE_MANAGER:Hide(SCENE_NAME)
+    else
+        UI.window:SetHidden(true)
+    end
+end
+
+function UI.Toggle()
+    if UI.IsOpen() then UI.Close() else UI.Open() end
+end
+
+-- silent = true skips re-rendering (used before the window is visible).
+function UI.ShowPage(pageId, silent)
+    if not ADDON.Pages.DEFS[pageId] then pageId = "advisor" end
+    UI.currentPage = pageId
+    ADDON.sv.lastPage = pageId
+    for id, page in pairs(UI.pages) do
+        page.scroll:SetHidden(id ~= pageId)
+    end
+    if not silent or UI.IsOpen() then UI.Refresh() end
+    if ZO_Scroll_ResetToTop then ZO_Scroll_ResetToTop(UI.pages[pageId].scroll) end
+end
+
+-- Re-renders the current page plus the chrome (header, nav, launcher).
+function UI.Refresh()
+    local pageId = UI.currentPage
+    local def = ADDON.Pages.DEFS[pageId]
+    UI.pageIcon:SetTexture(def.icon)
+    UI.pageTitle:SetText(def.title)
+    UI.pageSubtitle:SetText(def.subtitle or "")
+
+    local action = def.action and def.action()
+    if action then
+        T.ConfigureButton(UI.pageAction, action.label, action.style or "secondary", action.onClick, action.enabled, action.tooltip)
+        UI.pageAction:SetHidden(false)
+    else
+        UI.pageAction:SetHidden(true)
+    end
+
+    local canvas = UI.pages[pageId].canvas
+    canvas:Begin()
+    def.render(canvas)
+    canvas:Finish()
+
+    UI.RefreshConnection()
+    UI.RefreshNav()
+    UI.RefreshLauncher()
+end
