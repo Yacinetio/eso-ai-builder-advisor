@@ -17,6 +17,7 @@ import {
   type SharedBuild,
 } from "./library.js";
 import { ESO_HUB_BUNDLE_FILE, ESO_HUB_CLASSES, readEsoHubBuilds, syncEsoHub, writeEsoHubBundle } from "./esohub.js";
+import { autostartEnabled, currentTarget, disableAutostart, enableAutostart, startCompanionNow } from "./autostart.js";
 
 const HELP = `AI Build Advisor companion
 
@@ -28,8 +29,10 @@ Commands:
   connect         Sign in to OpenRouter in your browser and store the API key
   disconnect      Remove the stored API key
   analyze         Analyze the latest exported build once (use --force to re-run)
-  install-addon   Copy the addon into your ESO AddOns folder(s)
+  install-addon   Copy the addon into your ESO AddOns folder(s), and make the companion start at login
+                  (pass --no-autostart to skip that)
   update-addon    Update an already installed addon to the bundled version
+  autostart       on | off | status: start the companion by itself when you log in to your computer
   history [name]  List recorded analyses of a character with what changed between them
   export [name]   Write the latest analysis of a character as shareable Markdown (--out <file>)
   library <cmd>   Share and import builds as JSON (see below)
@@ -63,7 +66,35 @@ Other AI providers (instead of the OpenRouter sign-in), through environment vari
   AIBA_BASE_URL     any OpenAI-compatible endpoint (with AIBA_API_KEY)
 `;
 
-const log = (msg: string) => console.log(`[${new Date().toLocaleTimeString()}] ${msg}`);
+let logFile: string | null = null;
+const log = (msg: string) => {
+  const line = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  console.log(line);
+  if (logFile) {
+    try {
+      fs.appendFileSync(logFile, line + "\n");
+    } catch {
+      // Logging must never stop the companion.
+    }
+  }
+};
+
+/** Background runs have no console, so their output goes to companion.log (restarted when it grows past 512 KB). */
+function startLogFile(): void {
+  const file = path.join(configDir(), "companion.log");
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024) fs.rmSync(file);
+    logFile = file;
+  } catch {
+    logFile = null;
+  }
+}
+
+/** The options worth keeping in the login entry, so the background companion serves the same folder and port. */
+function autostartArgs(values: { "eso-dir"?: string | undefined; port?: string | undefined }): string[] {
+  return [...(values["eso-dir"] ? ["--eso-dir", values["eso-dir"]] : []), ...(values.port ? ["--port", values.port] : [])];
+}
 
 function openBrowser(url: string): void {
   const [cmd, args] =
@@ -106,15 +137,25 @@ function publishStatus(paths: EsoPaths, config: AppConfig, connectUrl: string, r
   });
 }
 
-async function runWatch(config: AppConfig): Promise<void> {
+async function runWatch(config: AppConfig, background = false): Promise<void> {
+  if (background) startLogFile();
   const dirs = requireDirs(config);
   const servers = dirs.map((dir) => ({ dir, paths: esoPaths(dir), busy: false, rerun: false }));
 
-  const server = await startCompanionServer({
-    port: config.port,
-    log,
-    onConnected: () => publishAllStatus(config, server.connectUrl, true),
-  });
+  let server: Awaited<ReturnType<typeof startCompanionServer>>;
+  try {
+    server = await startCompanionServer({
+      port: config.port,
+      log,
+      onConnected: () => publishAllStatus(config, server.connectUrl, true),
+    });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
+      log(`The companion is already running (port ${config.port} is taken), so there is nothing to start.`);
+      return;
+    }
+    throw err;
+  }
   publishAllStatus(config, server.connectUrl, true);
   if (readLocalLibrary().length + readCommunityCache().length > 0) publishLibrary(config);
 
@@ -203,7 +244,7 @@ function readManifestVersion(addonDir: string): string | null {
 }
 
 /** Copies the bundled addon into every ESO folder (also used to update). Companion-written Data files are kept. */
-function runInstallAddon(config: AppConfig, update = false): void {
+function runInstallAddon(config: AppConfig, update = false, autostartOptions: { args: string[]; enabled: boolean } = { args: [], enabled: true }): void {
   const dirs = requireDirs(config);
   const source = addonSourceDir();
   if (!fs.existsSync(source)) throw new Error(`Addon source not found at ${source}`);
@@ -223,6 +264,47 @@ function runInstallAddon(config: AppConfig, update = false): void {
     );
   }
   log('Enable "AI Build Advisor" in the in-game AddOns menu. If you manage addons with Minion, it may overwrite or ignore this copy.');
+  setUpAutostart(update, autostartOptions);
+}
+
+/**
+ * Makes the companion start by itself at login. A fresh install turns it on (unless declined) and starts it now;
+ * an update only refreshes an entry that already exists, so a user who turned it off stays opted out.
+ */
+function setUpAutostart(update: boolean, options: { args: string[]; enabled: boolean }): void {
+  const target = currentTarget(options.args);
+  if (update ? !autostartEnabled(target) : !options.enabled) return;
+  try {
+    const entry = enableAutostart(target);
+    if (!entry) {
+      log("Start at login is not supported on this system - run \"aiba watch\" yourself.");
+      return;
+    }
+    log(`The companion now starts by itself at login (${entry.file}). Turn it off with: aiba autostart off`);
+    startCompanionNow(target);
+    log(`Companion started in the background. Its log: ${path.join(configDir(), "companion.log")}`);
+  } catch (err) {
+    log(`Could not set up start at login (${err instanceof Error ? err.message : String(err)}) - run "aiba watch" yourself.`);
+  }
+}
+
+function runAutostart(action: string | undefined, args: string[]): void {
+  const target = currentTarget(args);
+  switch (action ?? "status") {
+    case "on": {
+      setUpAutostart(false, { args, enabled: true });
+      return;
+    }
+    case "off":
+      console.log(disableAutostart(target) ? "The companion no longer starts at login." : "Start at login was not enabled.");
+      return;
+    case "status":
+      console.log(autostartEnabled(target) ? "The companion starts at login." : "The companion does not start at login (turn it on with: aiba autostart on).");
+      return;
+    default:
+      console.log("Usage: aiba autostart [on|off|status]");
+      process.exitCode = 1;
+  }
 }
 
 function runHistory(character: string | undefined): void {
@@ -400,6 +482,7 @@ function runDoctor(config: AppConfig): void {
     console.log(`  ${path.basename(dir)}: addon ${version ? `v${version}` : "not installed"}, SavedVariables ${fs.existsSync(paths.savedVariables) ? "found" : "not yet"}`);
   }
   console.log(`AI provider:        ${provider ? `${provider.name} / ${provider.model}` : "not connected (run: aiba connect)"}`);
+  console.log(`Start at login:     ${autostartEnabled(currentTarget()) ? "on" : "off (turn on with: aiba autostart on)"}`);
 }
 
 async function main(): Promise<void> {
@@ -419,6 +502,8 @@ async function main(): Promise<void> {
       url: { type: "string" },
       class: { type: "string" },
       bundle: { type: "boolean", default: false },
+      background: { type: "boolean", default: false },
+      "no-autostart": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -434,7 +519,7 @@ async function main(): Promise<void> {
 
   switch (positionals[0] ?? "watch") {
     case "watch":
-      return runWatch(config);
+      return runWatch(config, values.background);
     case "connect":
       return runConnect(config);
     case "disconnect":
@@ -453,9 +538,11 @@ async function main(): Promise<void> {
       return;
     }
     case "install-addon":
-      return runInstallAddon(config);
+      return runInstallAddon(config, false, { args: autostartArgs(values), enabled: !values["no-autostart"] });
     case "update-addon":
-      return runInstallAddon(config, true);
+      return runInstallAddon(config, true, { args: autostartArgs(values), enabled: true });
+    case "autostart":
+      return runAutostart(positionals[1], autostartArgs(values));
     case "history":
       return runHistory(positionals[1]);
     case "export":

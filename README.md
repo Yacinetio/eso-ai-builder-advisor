@@ -64,10 +64,7 @@ Requirements: ESO on PC/Mac, [Node.js](https://nodejs.org) 20 or newer, and Git 
    ```
    `doctor` prints the folders it found and the connection state. If ESO is in a non-standard place, pass it: `aiba install-addon --eso-dir "C:\path\to\Elder Scrolls Online\live"`.
 5. **Connect an AI.** Either run `aiba connect` (OpenRouter sign-in in your browser), or set a key before starting the companion, for example `$env:OPENAI_API_KEY = "..."`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`. A local Ollama needs no key (`$env:AIBA_PROVIDER = "ollama"`).
-6. **Start the companion and leave it running while you play:**
-   ```powershell
-   aiba watch
-   ```
+6. **The companion starts by itself.** Step 4 also made it start every time you log in to your computer (a hidden background process, no window), and started it right now. You never run `aiba watch` by hand. It writes `companion.log` in `%APPDATA%\eso-ai-build-advisor`, and `aiba autostart off` turns it off (`aiba autostart on` turns it back on, `aiba install-addon --no-autostart` skips it). Run `aiba watch` yourself only if you want to see its output.
 7. **Enable the addon in game.** Open **AddOns**, tick **AI Build Advisor** (and "Allow out of date addons" if the addon is marked out of date), then log in to a character.
 8. **Open it:**
    - type `/aiba`,
@@ -84,7 +81,8 @@ On macOS the steps are the same, with the ESO folder under `~/Documents/Elder Sc
 
 | Command | What it does |
 |---|---|
-| `aiba watch` | Runs the local auth server and answers analysis requests for every ESO server found (live, liveeu, pts) |
+| `aiba watch` | Runs the local auth server and answers analysis requests for every ESO server found (live, liveeu, pts). Started for you at login after `install-addon`; says so and exits if it is already running |
+| `aiba autostart [on\|off\|status]` | Starts the companion by itself when you log in (Windows Startup folder, macOS LaunchAgent, Linux autostart). `install-addon` turns it on; `update-addon` refreshes it if it is on |
 | `aiba connect` / `aiba disconnect` | Connects or disconnects OpenRouter from the terminal |
 | `aiba analyze [--force]` | Answers the latest request once |
 | `aiba install-addon` | Installs the addon in every ESO folder (keeps your Data files) |
