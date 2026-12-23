@@ -16,7 +16,7 @@ import {
   readCommunityCache, readLocalLibrary, readSavedBuilds, saveToLocalLibrary, validateLibraryFolder, writeCommunityCache, writeLibraryFile,
   type SharedBuild,
 } from "./library.js";
-import { ESO_HUB_CLASSES, readEsoHubBuilds, syncEsoHub } from "./esohub.js";
+import { ESO_HUB_BUNDLE_FILE, ESO_HUB_CLASSES, readEsoHubBuilds, syncEsoHub, writeEsoHubBundle } from "./esohub.js";
 
 const HELP = `AI Build Advisor companion
 
@@ -37,8 +37,9 @@ Commands:
 
 Library commands (the in-game Library page shows these builds after /reloadui):
   library sync               Download the community library and publish it to the addon
-  library eso-hub            Download the top builds of every class from eso-hub.com (with ESO-Hub's permission)
-                             and publish them; --class <name> for one class, --force to download again
+  library eso-hub            Download every build listed on eso-hub.com (with ESO-Hub's permission) and put them
+                             in the addon; --class <name> for one class, --force to download again,
+                             --bundle to also write them into the addon shipped with this app (maintainers)
   library add                Save your latest export (or --build <saved name>) as a shareable JSON file
                              with --name, --author, --notes, --tags a,b
   library import <file|url>  Add builds from a JSON file, a share code file or a URL
@@ -115,7 +116,7 @@ async function runWatch(config: AppConfig): Promise<void> {
     onConnected: () => publishAllStatus(config, server.connectUrl, true),
   });
   publishAllStatus(config, server.connectUrl, true);
-  if (readLocalLibrary().length + readCommunityCache().length + readEsoHubBuilds().length > 0) publishLibrary(config);
+  if (readLocalLibrary().length + readCommunityCache().length > 0) publishLibrary(config);
 
   const check = async (state: (typeof servers)[number], force = false) => {
     if (state.busy) {
@@ -204,8 +205,7 @@ function readManifestVersion(addonDir: string): string | null {
 /** Copies the bundled addon into every ESO folder (also used to update). Companion-written Data files are kept. */
 function runInstallAddon(config: AppConfig, update = false): void {
   const dirs = requireDirs(config);
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const source = path.resolve(here, "..", "..", "..", "addon", "AIBuildAdvisor");
+  const source = addonSourceDir();
   if (!fs.existsSync(source)) throw new Error(`Addon source not found at ${source}`);
   const bundled = readManifestVersion(source);
   for (const dir of dirs) {
@@ -263,11 +263,18 @@ interface LibraryFlags {
   out?: string;
   class?: string;
   force?: boolean;
+  bundle?: boolean;
 }
 
-/** Writes your builds, the last community sync and the eso-hub builds to every addon folder. */
+/** The addon folder shipped with the companion (the source used by install-addon). */
+function addonSourceDir(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  return path.resolve(here, "..", "..", "..", "addon", "AIBuildAdvisor");
+}
+
+/** Your builds and the last community sync go to Data/Library.lua; eso-hub builds have their own file. */
 function publishLibrary(config: AppConfig): void {
-  const builds = mergeBuilds(readLocalLibrary(), readCommunityCache(), readEsoHubBuilds());
+  const builds = mergeBuilds(readLocalLibrary(), readCommunityCache());
   let folders = 0;
   for (const dir of requireDirs(config)) {
     const paths = esoPaths(dir);
@@ -301,10 +308,20 @@ async function runLibrary(config: AppConfig, args: string[], flags: LibraryFlags
     }
     case "eso-hub": {
       const classes = flags.class?.split(",").map((c) => c.trim().toLowerCase()).filter(Boolean);
-      log(`Reading builds from eso-hub.com (${(classes?.length ? classes : ESO_HUB_CLASSES).join(", ")}). This takes a few minutes the first time.`);
+      log(`Reading builds from eso-hub.com (${(classes?.length ? classes : ESO_HUB_CLASSES).join(", ")}). The first run takes about 30 minutes (pages are read slowly on purpose).`);
       const result = await syncEsoHub({ ...(classes?.length ? { classes } : {}), refresh: flags.force === true, log });
       log(`eso-hub.com: ${result.builds.length} builds ready (${result.fetched} downloaded now${result.failed ? `, ${result.failed} failed` : ""}).`);
-      if (config.esoDirs.length > 0) publishLibrary(config);
+      const all = readEsoHubBuilds();
+      if (flags.bundle) {
+        const file = path.join(addonSourceDir(), ...ESO_HUB_BUNDLE_FILE.split("/"));
+        log(`Bundled ${writeEsoHubBundle(file, all)} builds into ${file}.`);
+      }
+      for (const dir of config.esoDirs) {
+        const paths = esoPaths(dir);
+        if (!fs.existsSync(paths.addonDir)) continue;
+        writeEsoHubBundle(path.join(paths.addonDir, ...ESO_HUB_BUNDLE_FILE.split("/")), all);
+        log(`Updated the eso-hub builds in ${paths.addonDir}. In game: /reloadui, then open the Library page.`);
+      }
       return;
     }
     case "add": {
@@ -401,6 +418,7 @@ async function main(): Promise<void> {
       build: { type: "string" },
       url: { type: "string" },
       class: { type: "string" },
+      bundle: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -453,6 +471,7 @@ async function main(): Promise<void> {
         ...(values.out ? { out: values.out } : {}),
         ...(values.class ? { class: values.class } : {}),
         force: values.force,
+        bundle: values.bundle,
       });
     case "doctor":
       return runDoctor(config);

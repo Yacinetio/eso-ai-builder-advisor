@@ -1,12 +1,12 @@
-import { test } from "node:test";
+﻿import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { EsoVm } from "./esoVm.js";
+import { ADDON_SOURCE, EsoVm } from "./esoVm.js";
 import type { EsoPaths } from "../src/config.js";
 import { writeLibraryFile } from "../src/library.js";
-import { parseEsoHubBuild, parseEsoHubList, readEsoHubBuilds, syncEsoHub, type EsoHubEntry } from "../src/esohub.js";
+import { esoHubBundleLua, parseEsoHubBuild, parseEsoHubList, readEsoHubBuilds, syncEsoHub, type EsoHubEntry } from "../src/esohub.js";
 
 const URL_A = "https://eso-hub.com/en/builds/someone/019ce601-3424-70f3-9593-7259c01df02d/frost-warden";
 const URL_B = "https://eso-hub.com/en/builds/other/019ce601-3424-70f3-9593-7259c01df02e/healer-warden";
@@ -145,4 +145,57 @@ test("eso-hub builds show in the Library with an Open guide button", () => {
   assert.match(text, /by Someone \(eso-hub\.com\)/);
   vm.click("Open guide");
   assert.equal(vm.eval("__log.urls[#__log.urls]"), URL_A);
+});
+
+test("the eso-hub sync reads every list page of a class", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aiba-hub-"));
+  const requested: string[] = [];
+  const page = (n: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...entryA, name: `B${n}-${i}`,
+      url: `https://eso-hub.com/en/builds/someone/019ce601-3424-70f3-9593-7259c01d${(n * 100 + i).toString(16).padStart(4, "0")}/b${n}-${i}`,
+    }));
+  const fakeFetch = (async (url: string | URL) => {
+    const u = String(url);
+    requested.push(u);
+    const m = /\/builds\/warden(?:\?page=(\d+))?$/.exec(u);
+    if (m) return new Response(listPage(page(Number(m[1] ?? 1), Number(m[1] ?? 1) === 2 ? 4 : 30)), { status: 200 });
+    return new Response(buildPage, { status: 200 });
+  }) as typeof fetch;
+  const result = await syncEsoHub({ classes: ["warden"], delayMs: 0, fetchImpl: fakeFetch, dir });
+  assert.equal(result.builds.length, 34, "page 1 (30) + page 2 (4); a short page is the last one");
+  assert.ok(requested.includes("https://eso-hub.com/en/builds/warden?page=2"));
+  assert.ok(!requested.some((u) => u.endsWith("?page=3")));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the bundled eso-hub file is compact Lua the addon reads without the companion", () => {
+  const build = parseEsoHubBuild(buildPage, parseEsoHubList(listPage([entryA]))[0]!)!;
+  const lua = esoHubBundleLua([build, { ...build, name: "Second", url: URL_B }], 123);
+  assert.match(lua, /^-- Builds from eso-hub\.com, used with ESO-Hub's permission/);
+  assert.equal(lua.split("\n").filter((l) => l.startsWith("B[#B + 1] = {")).length, 2, "one line per build");
+
+  const vm = new EsoVm();
+  vm.loadAddon();
+  vm.start();
+  vm.run(lua);
+  vm.run("AIBuildAdvisor.Library.Reset()");
+  assert.equal(vm.eval("#AIBuildAdvisor.Library.All()"), "2");
+  assert.equal(vm.eval("AIBuildAdvisor.Library.All()[1].likes"), "12");
+  const text = vm.open("library");
+  assert.match(text, /Frost Warden/);
+  assert.match(text, /Magicka DPS|Subclassing/);
+});
+
+test("the addon ships the eso-hub bundle and loads it", () => {
+  const file = path.join(ADDON_SOURCE, "Bundled", "EsoHubBuilds.lua");
+  assert.ok(fs.existsSync(file));
+  const vm = new EsoVm();
+  vm.loadAddon(ADDON_SOURCE, "en", true);
+  vm.start();
+  const count = Number(vm.eval("#AIBuildAdvisor.Library.All()"));
+  if (fs.readFileSync(file, "utf8").includes("B[#B + 1]")) {
+    assert.ok(count > 100, `bundled builds load (${count})`);
+    assert.match(vm.open("library"), /Community builds/);
+  }
 });

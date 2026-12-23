@@ -11,6 +11,8 @@ aiba library eso-hub   # import the top builds of every class from eso-hub.com (
 
 Then type `/reloadui` in game and open **Library** (or `/aiba library`).
 
+The eso-hub builds already ship with the addon and are refreshed weekly by a GitHub Action, so `aiba library eso-hub` is only needed to get builds added since your last addon update.
+
 Nothing is changed on your character when you add a build. Use **Equip skills & stars** on the Builds page for that, which asks for confirmation twice.
 
 ## Share your own build

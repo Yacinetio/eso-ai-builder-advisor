@@ -60,7 +60,7 @@ Respond with ONLY a JSON object, no markdown, matching:
       "priority": "high" | "medium" | "low",
       "title": string,
       "current": string,        // what the player has now (optional)
-      "recommended": string,    // what to change it to
+      "recommended": string,    // what to change it to; write set, item and skill names exactly as the game spells them (the addon links sets for a tooltip preview)
       "reason": string,         // why it helps the goal
       "impact": string,         // optional, short estimate of the overall effect, e.g. "~3% more damage"
       "gains": [                // optional estimated stat changes from THIS suggestion alone

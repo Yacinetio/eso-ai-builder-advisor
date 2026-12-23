@@ -1,0 +1,82 @@
+name: Refresh eso-hub builds
+
+# Every week: download the builds added on eso-hub.com (with ESO-Hub's permission), rebuild the bundled
+# addon file and publish a new addon zip. Players only update the addon; they don't run anything.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Download every build again (not only new ones)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: esohub-builds
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      # The companion keeps its eso-hub cache under $APPDATA/eso-ai-build-advisor/library.
+      APPDATA: ${{ github.workspace }}/.aiba
+      CACHE: library/esohub.cache.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: companion/package-lock.json
+      - name: Build the companion
+        working-directory: companion
+        run: npm ci && npm run build
+
+      - name: Restore the download cache (only new builds are fetched)
+        run: |
+          mkdir -p "$APPDATA/eso-ai-build-advisor/library"
+          if [ -f "$CACHE" ]; then cp "$CACHE" "$APPDATA/eso-ai-build-advisor/library/esohub.cache.json"; fi
+
+      - name: Download eso-hub builds and rebuild the bundled file
+        working-directory: companion
+        run: node dist/src/cli.js library eso-hub --bundle ${{ inputs.force && '--force' || '' }}
+
+      - name: Keep the cache and check the addon
+        run: |
+          cp "$APPDATA/eso-ai-build-advisor/library/esohub.cache.json" "$CACHE"
+          cd companion && npm run check:lua
+
+      - name: Commit when builds changed
+        id: commit
+        run: |
+          if git diff --quiet -- addon/AIBuildAdvisor/Bundled "$CACHE"; then
+            echo "No new builds."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          count=$(grep -c '^B\[#B + 1\]' addon/AIBuildAdvisor/Bundled/EsoHubBuilds.lua)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add addon/AIBuildAdvisor/Bundled "$CACHE"
+          git commit -m "Update eso-hub builds ($count builds)"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the addon zip
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="builds-$(date -u +%Y%m%d)"
+          (cd addon && zip -qr ../AIBuildAdvisor.zip AIBuildAdvisor)
+          gh release create "$tag" AIBuildAdvisor.zip --target "$(git rev-parse HEAD)" \
+            --title "eso-hub builds $(date -u +%Y-%m-%d)" \
+            --notes "Addon with ${{ steps.commit.outputs.count }} builds from eso-hub.com. Install: unzip into Documents/Elder Scrolls Online/live/AddOns, or run \"aiba update-addon\" after git pull." \
+            || gh release upload "$tag" AIBuildAdvisor.zip --clobber

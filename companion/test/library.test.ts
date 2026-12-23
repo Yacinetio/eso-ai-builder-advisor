@@ -204,9 +204,125 @@ test("the Library page lists, filters, pages and adds builds", () => {
   vm.click("Add to my builds");
   assert.equal(vm.eval("AIBuildAdvisor.Builds.List()[2].name"), "Mag Sorc (2)", "adding twice renames");
 
-  vm.click("Add & compare");
-  assert.match(vm.windowText(), /A: Mag Sorc \(3\)/);
+  vm.click("Compare with me");
+  assert.match(vm.windowText(), /A: Mag Sorc\n/);
   assert.match(vm.windowText(), /B: Current character/);
+  assert.equal(vm.eval("#AIBuildAdvisor.Builds.List()"), "2", "comparing does not save the build");
+});
+
+test("the Library filters by role, mode and subclassing, searches and sorts by match", () => {
+  const vm = newVm();
+  const hub = (name: string, cls: string, tags: string[], extra: Partial<SharedBuild> = {}) =>
+    sample(name, cls, { tags: ["eso-hub", ...tags], url: `https://eso-hub.com/en/builds/x/${name.replace(/ /g, "-")}`, ...extra });
+  publish(vm, [
+    hub("Tank Warden", "Warden", ["PvE", "Tank"], {
+      likes: 3, sets: [{ name: "Ebon Armory" }], skillBars: { front: [{ slot: 3, name: "Frost Cloak" }], back: [] }, champion: [],
+    }),
+    hub("Gank Blade", "Nightblade", ["PvP", "Stamina", "Subclassing"], {
+      likes: 40, sets: [{ name: "Kinras's Wrath" }, { name: "Order's Wrath" }],
+      skillBars: { front: [{ slot: 3, name: "Ash Cloud" }], back: [{ slot: 3, name: "Burning Talons" }] },
+    }),
+    hub("Heal Templar", "Templar", ["PvE", "Healer"], { sets: [{ name: "Spell Power Cure" }], skillBars: { front: [{ slot: 3, name: "Breath of Life" }], back: [] }, champion: [] }),
+  ]);
+  // The character wears Kinras's Wrath and slots Ash Cloud and Burning Talons, like the Gank Blade.
+  vm.run(`AIBuildAdvisor.Builds.Snapshot = function(name)
+    return AIBuildAdvisor.Builds.Sanitize({ name = name, sets = { { name = "Kinras's Wrath" } },
+      skillBars = { front = { { slot = 4, name = "Ash Cloud" } }, back = { { slot = 5, name = "Burning Talons" } } },
+      champion = { { slot = 5, name = "Exploiter" } } })
+  end`);
+
+  let text = vm.open("library");
+  assert.match(text, /Showing all 3 builds/);
+  for (const chip of ["Stamina DPS", "Tank", "Healer", "PvE & PvP", "PvP", "Subclassing", "Class skills only", "Most liked", "Closest to my build"]) {
+    assert.ok(text.includes(chip), `chip ${chip}`);
+  }
+
+  vm.click("Tank");
+  text = vm.windowText();
+  assert.match(text, /1 of 3 builds match/);
+  assert.match(text, /Tank Warden/);
+  vm.click("All roles");
+  vm.click("Subclassing");
+  assert.match(vm.windowText(), /Gank Blade/);
+  assert.doesNotMatch(vm.windowText(), /Heal Templar/);
+  vm.click("Class skills only");
+  assert.match(vm.windowText(), /2 of 3 builds match/);
+  vm.click("PvE & PvP");
+
+  vm.run("AIBuildAdvisor.Pages.libSearch = 'spell power'; AIBuildAdvisor.UI.Refresh()");
+  text = vm.windowText();
+  assert.match(text, /1 of 3 builds match/);
+  assert.match(text, /Heal Templar/);
+  vm.click("Reset");
+  assert.match(vm.windowText(), /Showing all 3 builds/);
+
+  vm.click("Closest to my build");
+  text = vm.windowText();
+  assert.ok(text.indexOf("Gank Blade") < text.indexOf("Tank Warden"), "the closest build comes first");
+  assert.match(text, /You already have 1\/2 sets, 2\/2 skills and 1\/1 champion stars of this build\./);
+  assert.match(text, /80% match/);
+  vm.click("Most liked");
+  text = vm.windowText();
+  assert.ok(text.indexOf("Gank Blade") < text.indexOf("Tank Warden") && text.indexOf("Tank Warden") < text.indexOf("Heal Templar"));
+  assert.match(text, /40 likes/);
+
+  vm.run("AIBuildAdvisor.Pages.libSearch = 'gank'; AIBuildAdvisor.UI.Refresh()");
+  vm.click("Compare with me");
+  text = vm.windowText();
+  assert.match(text, /A: Gank Blade/);
+  assert.match(text, /Current character has 80% of "Gank Blade"/);
+  vm.click("Add to my builds");
+  assert.equal(vm.eval("AIBuildAdvisor.Builds.List()[1].name"), "Gank Blade");
+  vm.click("Open guide");
+  assert.match(String(vm.eval("__log.urls[#__log.urls]")), /Gank-Blade/);
+  vm.click("Back to Library");
+  assert.match(vm.windowText(), /COMMUNITY BUILDS/);
+});
+
+test("set names preview like linked items in the Library, Build Compare, Gear tab and AI advice", () => {
+  const vm = newVm();
+  publish(vm, [sample("Link Blade", "Nightblade", { sets: [{ name: "Order's Wrath" }, { name: "Mystery Crafted" }] })]);
+  const last = (log: string) => String(vm.eval(`__log.${log}[#__log.${log}]`));
+
+  // Lookups: game names, "(5)" counts and the "Perfected" variant; longest names win in free text.
+  assert.equal(vm.eval('AIBuildAdvisor.Items.SetLink("pillar of nirn (5)")'), "|H1:item:3012:370:50|h|h", "the chest piece");
+  assert.equal(vm.eval('tostring(AIBuildAdvisor.Items.SetLink("Mystery Crafted"))'), "nil");
+  vm.run(`__found = AIBuildAdvisor.Items.FindSets("Swap Kinras's Wrath for Perfected Arms of Relequen, not Pillar of Nirnish")`);
+  assert.equal(vm.eval("#__found"), "2");
+  assert.equal(vm.eval("__found[1].name .. ' | ' .. __found[2].name"), "Kinras's Wrath | Perfected Arms of Relequen");
+
+  let text = vm.open("library");
+  assert.match(text, /Order's Wrath\nMystery Crafted/);
+  vm.hover("Order's Wrath");
+  assert.equal(last("tooltips"), "|H1:item:3032:370:50|h|h");
+  vm.click("Order's Wrath");
+  assert.equal(last("popups"), "|H1:item:3032:370:50|h|h");
+  vm.run("__shift = true");
+  vm.click("Order's Wrath");
+  vm.run("__shift = false");
+  assert.equal(last("chatLinks"), "|H1:item:3032:370:50|h|h");
+  vm.hover("Mystery Crafted");
+  assert.match(last("tooltips"), /No preview/);
+  const popups = Number(vm.eval("#__log.popups"));
+  vm.click("Mystery Crafted");
+  assert.equal(Number(vm.eval("#__log.popups")), popups, "unknown sets open nothing");
+
+  vm.click("Compare with me");
+  vm.hover("Order's Wrath");
+  assert.equal(last("tooltips"), "|H1:item:3032:370:50|h|h");
+
+  vm.open("gear");
+  vm.click("Pillar of Nirn Hat");
+  assert.equal(last("popups"), "|H1:item:101:363:50|h|h", "an equipped item opens as itself");
+
+  vm.run("AIBuildAdvisor.SubmitAnalysis()");
+  vm.run(`AIBuildAdvisor_Response = { requestId = AIBuildAdvisor.sv.request.id, state = "done", generatedAt = 2, summary = "s",
+    warnings = {}, suggestions = { { category = "sets", priority = "high", title = "Swap a set",
+      current = "Kinras's Wrath", recommended = "Pearlescent Ward on the body", reason = "r" } } }`);
+  text = vm.open("advice");
+  assert.match(text, /SETS\nPearlescent Ward\nKinras's Wrath/);
+  vm.hover("Pearlescent Ward");
+  assert.equal(last("tooltips"), "|H1:item:3062:370:50|h|h");
 });
 
 test("the library cannot push more builds than the saved list holds", () => {

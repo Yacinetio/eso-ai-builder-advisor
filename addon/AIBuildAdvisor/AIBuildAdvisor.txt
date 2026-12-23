@@ -12,6 +12,9 @@ Data/Status.lua
 Data/Response.lua
 Data/Library.lua
 
+# Builds from eso-hub.com (with ESO-Hub's permission), shipped with the addon. No companion or AI needed.
+Bundled/EsoHubBuilds.lua
+
 # English is the fallback; the client also loads lang/<its language>.lua.
 lang/en.lua
 lang/$(language).lua
@@ -21,6 +24,7 @@ Collector.lua
 Applier.lua
 Builds.lua
 Library.lua
+Items.lua
 Theme.lua
 Settings.lua
 Pages.lua

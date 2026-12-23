@@ -47,12 +47,13 @@ export class EsoVm {
     return JSON.parse(this.run(`return __json(${expression})`) ?? "null") as T;
   }
 
-  /** Loads the addon files in manifest order (like the game client does). */
-  loadAddon(addonDir = ADDON_SOURCE, language = "en"): void {
+  /** Loads the addon files in manifest order (like the game client does). The large eso-hub bundle is skipped unless asked for. */
+  loadAddon(addonDir = ADDON_SOURCE, language = "en", withBundled = false): void {
     const manifest = fs.readFileSync(path.join(addonDir, "AIBuildAdvisor.txt"), "utf8");
     for (const raw of manifest.split(/\r?\n/)) {
       const line = raw.trim();
       if (!line || line.startsWith("#")) continue;
+      if (line.startsWith("Bundled/") && !withBundled) continue;
       if (line.endsWith(".lua")) {
         // $(language) is expanded by the client; the file may not exist for every language.
         const file = path.join(addonDir, ...line.replace("$(language)", language).split("/"));

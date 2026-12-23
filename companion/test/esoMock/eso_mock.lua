@@ -182,6 +182,7 @@ function Control:SetMultiLine(multi) self.multiLine = multi and true or false en
 function Control:SetEditEnabled(enabled) self.editEnabled = enabled and true or false end
 function Control:TakeFocus() self.focused = true end
 function Control:LoseFocus() self.focused = false end
+function Control:HasFocus() return self.focused == true end
 function Control:SelectAll() self.selectedAll = true end
 
 -- ---------------------------------------------------------------------------
@@ -251,6 +252,43 @@ end
 function SetTooltipText(tooltip, text) assert(type(text) == "string", "tooltip text must be a string"); __log.tooltips[#__log.tooltips + 1] = text end
 function ClearTooltip(tooltip) end
 function ZO_Scroll_ResetToTop(scroll) assert(getmetatable(scroll) == Control) end
+
+-- Item set collection: every set known to the game, collected or not. Crafted sets are not in it.
+LINK_STYLE_BRACKETS, ITEM_TRAIT_TYPE_NONE = 1, 0
+local SET_COLLECTION = {
+    { 301, "Pillar of Nirn^n" }, { 302, "Kinras's Wrath" }, { 303, "Order's Wrath" }, { 304, "Perfected Arms of Relequen" },
+    { 305, "Arms of Relequen" }, { 306, "Pearlescent Ward" },
+}
+function GetNextItemSetCollectionId(last)
+    if last == nil then return SET_COLLECTION[1][1] end
+    for i, set in ipairs(SET_COLLECTION) do
+        if set[1] == last then return SET_COLLECTION[i + 1] and SET_COLLECTION[i + 1][1] or nil end
+    end
+    error("unknown item set id " .. tostring(last))
+end
+function GetItemSetName(id)
+    for _, set in ipairs(SET_COLLECTION) do if set[1] == id then return set[2] end end
+    error("unknown item set id " .. tostring(id))
+end
+function GetNumItemSetCollectionPieces(id) assertNumber(id, "item set id"); return 2 end
+function GetItemSetCollectionPieceInfo(id, index)
+    assertNumber(index, "piece index")
+    return id * 10 + index, index == 2 and EQUIP_SLOT_CHEST or EQUIP_SLOT_HEAD
+end
+function GetItemSetCollectionPieceItemLink(pieceId, style, trait)
+    assertNumber(pieceId, "piece id"); assertNumber(style, "link style"); assertNumber(trait, "trait")
+    return "|H1:item:" .. pieceId .. ":370:50|h|h"
+end
+__shift = false
+function IsShiftKeyDown() return __shift end
+__log.popups, __log.chatLinks = {}, {}
+function ZO_PopupTooltip_SetLink(link) assert(type(link) == "string"); __log.popups[#__log.popups + 1] = link end
+function ZO_LinkHandler_InsertLink(link) assert(type(link) == "string"); __log.chatLinks[#__log.chatLinks + 1] = link end
+PopupTooltipTopLevel = {
+    SetDrawTier = function(self, v) assertNumber(v, "draw tier") end,
+    SetDrawLayer = function(self, v) assertNumber(v, "draw layer") end,
+    SetDrawLevel = function(self, v) assertNumber(v, "draw level") end,
+}
 
 -- ---------------------------------------------------------------------------
 -- Utilities and framework

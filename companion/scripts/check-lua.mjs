@@ -7,7 +7,7 @@ import luaparse from "luaparse";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const addonDir = path.resolve(here, "..", "..", "addon", "AIBuildAdvisor");
-const ALLOWED_GLOBALS = new Set(["AIBuildAdvisor", "AIBuildAdvisor_Status", "AIBuildAdvisor_Response", "AIBuildAdvisor_Library", "SLASH_COMMANDS"]);
+const ALLOWED_GLOBALS = new Set(["AIBuildAdvisor", "AIBuildAdvisor_Status", "AIBuildAdvisor_Response", "AIBuildAdvisor_Library", "AIBuildAdvisor_EsoHub", "SLASH_COMMANDS"]);
 
 function luaFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

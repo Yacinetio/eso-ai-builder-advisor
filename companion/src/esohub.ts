@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic } from "./bridge.js";
 import { libraryDir, sanitizeBuild, type SharedBuild } from "./library.js";
+import { escapeLuaString } from "./luaTable.js";
 
 /**
  * Builds from eso-hub.com (used with ESO-Hub's permission). Each class page embeds its top builds as JSON;
@@ -11,6 +12,11 @@ import { libraryDir, sanitizeBuild, type SharedBuild } from "./library.js";
 export const ESO_HUB_ORIGIN = "https://eso-hub.com";
 export const ESO_HUB_CLASSES = ["arcanist", "dragonknight", "necromancer", "nightblade", "sorcerer", "templar", "warden"] as const;
 export const ESO_HUB_CACHE_FILE = "esohub.cache.json";
+export const ESO_HUB_GLOBAL = "AIBuildAdvisor_EsoHub";
+export const ESO_HUB_BUNDLE_FILE = "Bundled/EsoHubBuilds.lua";
+/** eso-hub serves 30 builds per list page and stops after page 5. */
+const LIST_PAGE_SIZE = 30;
+const MAX_LIST_PAGES = 5;
 const USER_AGENT = "AIBuildAdvisor/0.1 (+https://github.com/Yacinetio/eso-ai-builder-advisor)";
 const MAX_PAGE_BYTES = 3_000_000;
 const BUILD_URL = /^https:\/\/eso-hub\.com\/en\/builds\/[^/?#]+\/[0-9a-f-]{36}\/[a-z0-9-]+$/;
@@ -129,7 +135,7 @@ function parseAttributes(html: string): SharedBuild["attributes"] {
   return Object.keys(out).length ? out : undefined;
 }
 
-const GOALS: [RegExp, string][] = [[/tank/i, "tank"], [/heal|support/i, "healer"], [/damage|dps/i, "dps"], [/solo/i, "hybrid"]];
+const GOALS: [RegExp, string][] = [[/tank/i, "tank"], [/heal|support/i, "healer"], [/damage|dps|stamina|magicka/i, "dps"], [/solo/i, "hybrid"]];
 
 /** Turns one build page into a shared build, or null when it has no skills. */
 export function parseEsoHubBuild(html: string, entry: EsoHubEntry): SharedBuild | null {
@@ -156,6 +162,7 @@ export function parseEsoHubBuild(html: string, entry: EsoHubEntry): SharedBuild 
     goal: GOALS.find(([re]) => re.test(entry.role ?? ""))?.[1],
     content: entry.gameMode?.toLowerCase() === "pvp" ? "pvp" : undefined,
     notes: description ? decodeEntities(description).trim() : undefined,
+    likes: entry.likes,
     tags,
     gear: [],
     sets,
@@ -270,15 +277,23 @@ export async function syncEsoHub(
     if (blocked) break;
     if (!first) await wait();
     first = false;
-    let entries: EsoHubEntry[];
+    let entries: EsoHubEntry[] = [];
+    const limit = options.perClass ?? LIST_PAGE_SIZE * MAX_LIST_PAGES;
     try {
-      entries = parseEsoHubList(await getPage(`${ESO_HUB_ORIGIN}/en/builds/${cls}`, fetchImpl, retryDelay)).slice(0, options.perClass ?? 30);
+      for (let page = 1; page <= MAX_LIST_PAGES && entries.length < limit; page++) {
+        if (page > 1) await wait();
+        const url = `${ESO_HUB_ORIGIN}/en/builds/${cls}${page > 1 ? `?page=${page}` : ""}`;
+        const found = parseEsoHubList(await getPage(url, fetchImpl, retryDelay));
+        entries.push(...found.filter((e) => !entries.some((known) => known.url === e.url)));
+        if (found.length < LIST_PAGE_SIZE) break;
+      }
+      entries = entries.slice(0, limit);
     } catch (err) {
       failed++;
       complete = false;
       log(`${cls}: could not read the build list: ${err instanceof Error ? err.message : String(err)}`);
       if (refused(err) && ++refusedInARow >= 2) blocked = true;
-      continue;
+      if (entries.length === 0 || blocked) continue;
     }
     log(`${cls}: ${entries.length} builds listed`);
     for (const entry of entries) {
@@ -313,4 +328,46 @@ export async function syncEsoHub(
   }
   writeEsoHubCache(kept, options.dir);
   return { builds: Object.values(kept.builds).filter((b): b is SharedBuild => !!b), fetched, failed, blocked };
+}
+
+// ---------------------------------------------------------------------------
+// Bundle shipped with the addon
+// ---------------------------------------------------------------------------
+const LUA_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** Lua literal without whitespace, one build per line, so the bundled file stays small. */
+function compactLua(value: unknown): string {
+  if (value === null || value === undefined) return "nil";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "0";
+  if (typeof value === "string") return escapeLuaString(value);
+  if (Array.isArray(value)) return `{${value.map(compactLua).join(",")}}`;
+  if (typeof value === "object") {
+    const parts = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `${LUA_IDENTIFIER.test(k) ? k : `[${escapeLuaString(k)}]`}=${compactLua(v)}`);
+    return `{${parts.join(",")}}`;
+  }
+  throw new TypeError(`Cannot serialize ${typeof value} to Lua`);
+}
+
+/** The Lua file the addon ships in Bundled/: every eso-hub build, readable without the companion. */
+export function esoHubBundleLua(builds: SharedBuild[], updatedAt = Math.floor(Date.now() / 1000)): string {
+  const lines = [
+    "-- Builds from eso-hub.com, used with ESO-Hub's permission. Each build links to its guide and credits its author.",
+    `-- Generated by the AI Build Advisor companion ("aiba library eso-hub --bundle"). Do not edit by hand.`,
+    `${ESO_HUB_GLOBAL} = { updatedAt = ${updatedAt}, source = "eso-hub.com", builds = {} }`,
+    `local B = ${ESO_HUB_GLOBAL}.builds`,
+  ];
+  for (const build of builds) {
+    const clean = sanitizeBuild(build);
+    if (clean) lines.push(`B[#B + 1] = ${compactLua(clean)}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+export function writeEsoHubBundle(file: string, builds: SharedBuild[]): number {
+  const content = esoHubBundleLua(builds);
+  writeFileAtomic(file, content);
+  return content.split("\n").filter((l) => l.startsWith("B[")).length;
 }

@@ -38,6 +38,7 @@ export interface SharedBuild {
   level?: number;
   championPoints?: number;
   savedAt?: number;
+  likes?: number;
   mundus?: string;
   food?: string;
   gear: SharedGear[];
@@ -91,6 +92,7 @@ export function sanitizeBuild(raw: unknown): SharedBuild | null {
   put(build, "level", whole(raw.level, 0, 100));
   put(build, "championPoints", whole(raw.championPoints, 0, 100000));
   put(build, "savedAt", whole(raw.savedAt, 0, 4102444800));
+  put(build, "likes", whole(raw.likes, 0, 10_000_000));
   put(build, "mundus", text(raw.mundus, 60));
   put(build, "food", text(raw.food, 80));
 

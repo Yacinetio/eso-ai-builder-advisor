@@ -260,6 +260,7 @@ function Builds.Sanitize(raw)
         class = Text(raw.class),
         level = Whole(raw.level, 0, 100),
         championPoints = Whole(raw.championPoints, 0, 100000),
+        likes = Whole(raw.likes, 0, 10000000),
         gear = {}, sets = {},
         skillBars = {
             front = SanitizeBar(type(raw.skillBars) == "table" and raw.skillBars.front),

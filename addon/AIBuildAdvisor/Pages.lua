@@ -246,6 +246,79 @@ local function QualityColor(qualityId)
     return T.COLORS.text
 end
 
+-- Set names as small clickable chips: hover shows the game's item tooltip, click opens it like an item linked in
+-- chat, Shift+click puts the link in the chat box. Names the game does not know stay plain.
+local SET_LINK_HINT = "Click to open, Shift+click to link in chat."
+
+local function SetChip(row, i)
+    local chip = row.aibaChips[i]
+    if chip then return chip end
+    chip = T.Panel(row, T.COLORS.dark, T.COLORS.border)
+    chip.aibaLabel = T.Label(chip, T.FONTS.small)
+    chip.aibaLabel:SetAnchor(LEFT, chip, LEFT, 8, 0)
+    chip.aibaLabel:SetMaxLineCount(1)
+    T.SetMouseHandler(chip, "OnMouseEnter", function(self)
+        self:SetEdgeColor(T.Unpack(T.COLORS.gold))
+        if self.aibaLink then
+            ADDON.Items.ShowTooltip(self, self.aibaLink)
+        else
+            InitializeTooltip(InformationTooltip, self, BOTTOM, 0, -6)
+            SetTooltipText(InformationTooltip, L("No preview: the game has no set with this name (crafted sets you don't wear, or another client language)."))
+        end
+    end)
+    T.SetMouseHandler(chip, "OnMouseExit", function(self)
+        self:SetEdgeColor(T.Unpack(T.COLORS.border))
+        ADDON.Items.HideTooltip()
+        ClearTooltip(InformationTooltip)
+    end)
+    T.SetMouseHandler(chip, "OnMouseUp", function(self, mouseButton, upInside)
+        if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT and self.aibaLink then
+            T.Click()
+            ADDON.Items.Open(self.aibaLink)
+        end
+    end)
+    row.aibaChips[i] = chip
+    return chip
+end
+
+local function SetChipRow(parent)
+    local row = T.Container(parent)
+    row.aibaChips = {}
+    return row
+end
+
+-- entries: { { name = "Pillar of Nirn", text = "Pillar of Nirn (5)" }, ... }. Wraps at width; returns the height.
+local function FillSetChips(row, entries, width)
+    local x, y, h = 0, 0, 24
+    for i, entry in ipairs(entries) do
+        local chip = SetChip(row, i)
+        chip:SetHidden(false)
+        chip.aibaLink = ADDON.Items.SetLink(entry.name)
+        chip.aibaLabel:SetText(entry.text or entry.name)
+        chip.aibaLabel:SetColor(T.Unpack(chip.aibaLink and T.COLORS.gold or T.COLORS.muted))
+        local w = math.min(width, chip.aibaLabel:GetTextWidth() + 16)
+        chip.aibaLabel:SetWidth(w - 16)
+        if x > 0 and x + w > width then x, y = 0, y + h + 6 end
+        chip:SetDimensions(w, h)
+        chip:ClearAnchors()
+        chip:SetAnchor(TOPLEFT, row, TOPLEFT, x, y)
+        x = x + w + 6
+    end
+    for i = #entries + 1, #row.aibaChips do row.aibaChips[i]:SetHidden(true) end
+    local height = #entries > 0 and y + h or 0
+    row:SetDimensions(width, math.max(1, height))
+    row:SetHidden(#entries == 0)
+    return height
+end
+
+local function BuildSetEntries(build)
+    local entries = {}
+    for _, set in ipairs(build.sets or {}) do
+        entries[#entries + 1] = { name = set.name, text = set.equipped and string.format("%s (%d)", set.name, set.equipped) or set.name }
+    end
+    return entries
+end
+
 local function RefreshAction()
     return { label = L("Refresh"), style = "ghost", onClick = function() UI().Refresh(); UI().Toast(L("Build data refreshed."), "ok") end }
 end
@@ -570,6 +643,12 @@ local function GearRow(canvas, index, item)
             self:SetCenterColor(T.Unpack(T.COLORS.card))
             ClearTooltip(ItemTooltip)
         end)
+        T.SetMouseHandler(c, "OnMouseUp", function(self, mouseButton, upInside)
+            if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT and self.aibaLink then
+                T.Click()
+                ADDON.Items.Open(self.aibaLink)
+            end
+        end)
         return c
     end)
     row:SetDimensions(W, 54)
@@ -618,12 +697,12 @@ local function RenderGear(canvas)
     GearSummary(canvas, gear, sets, weights)
     TabAnalysis(canvas, "gear", "gear")
 
-    canvas:Section("gear", L("Equipped items"), L("Hover an item for its full tooltip"))
+    canvas:Section("gear", L("Equipped items"), L("Hover an item for its full tooltip, click to open it, Shift+click to link it in chat"))
     if #gear == 0 then canvas:Text("noGear", L("Nothing equipped."), T.FONTS.body, T.COLORS.muted) end
     if #gear > 0 then GearHeader(canvas) end
     for i, item in ipairs(gear) do GearRow(canvas, i, item) end
 
-    canvas:Section("sets", L("Sets"), L("%d equipped", #sets))
+    canvas:Section("sets", L("Sets"), L("%d equipped", #sets) .. "  -  " .. L(SET_LINK_HINT))
     if #sets == 0 then
         canvas:Text("noSets", L("No set items equipped."), T.FONTS.body, T.COLORS.muted)
         canvas:Space(12)
@@ -638,10 +717,25 @@ local function RenderGear(canvas)
             c.aibaBar:SetAnchor(RIGHT, c, RIGHT, -130, 0)
             c.aibaPill = T.Pill(c)
             c.aibaPill:SetAnchor(RIGHT, c, RIGHT, -14, 0)
+            T.SetMouseHandler(c, "OnMouseEnter", function(self)
+                self:SetCenterColor(T.Unpack(T.COLORS.cardHover))
+                if self.aibaLink then ADDON.Items.ShowTooltip(self, self.aibaLink) end
+            end)
+            T.SetMouseHandler(c, "OnMouseExit", function(self)
+                self:SetCenterColor(T.Unpack(T.COLORS.card))
+                ADDON.Items.HideTooltip()
+            end)
+            T.SetMouseHandler(c, "OnMouseUp", function(self, mouseButton, upInside)
+                if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT and self.aibaLink then
+                    T.Click()
+                    ADDON.Items.Open(self.aibaLink)
+                end
+            end)
             return c
         end)
         row:SetDimensions(W, 44)
         canvas:Place(row, 0, canvas.y)
+        row.aibaLink = ADDON.Items.SetLink(set.name)
         local equipped, max = set.equipped or 0, set.max or 5
         local complete = equipped >= max
         row.aibaName:SetText(set.name)
@@ -853,6 +947,9 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId, respons
         c.aibaRecTag = T.Label(c, T.FONTS.tiny, T.COLORS.ok)
         c.aibaRecTag:SetText(L("CHANGE TO"))
         c.aibaRec = T.Label(c, T.FONTS.h3, T.COLORS.text)
+        c.aibaSetsTag = T.Label(c, T.FONTS.tiny, T.COLORS.gold)
+        c.aibaSetsTag:SetText(L("SETS"))
+        c.aibaSets = SetChipRow(c)
         c.aibaGainTag = T.Label(c, T.FONTS.tiny, T.COLORS.gold)
         c.aibaGainTag:SetText(L("EXPECTED GAIN"))
         c.aibaGain = T.Label(c, T.FONTS.small, T.COLORS.text)
@@ -900,6 +997,26 @@ local function SuggestionCard(canvas, key, suggestion, index, requestId, respons
     end
     Row(card.aibaCurrentTag, card.aibaCurrent, suggestion.current or "", suggestion.current ~= nil and suggestion.current ~= "")
     Row(card.aibaRecTag, card.aibaRec, suggestion.recommended or "", true)
+
+    -- Sets named in the suggestion, so they can be previewed like a linked item.
+    local setEntries, seen = {}, {}
+    for _, text in ipairs({ suggestion.recommended, suggestion.current }) do
+        for _, found in ipairs(ADDON.Items.FindSets(text, 4)) do
+            if not seen[found.name] and #setEntries < 6 then
+                seen[found.name] = true
+                setEntries[#setEntries + 1] = { name = found.name }
+            end
+        end
+    end
+    card.aibaSetsTag:SetHidden(#setEntries == 0)
+    local chipsHeight = FillSetChips(card.aibaSets, setEntries, W - valueX - 24)
+    if chipsHeight > 0 then
+        card.aibaSetsTag:ClearAnchors()
+        card.aibaSetsTag:SetAnchor(TOPLEFT, card, TOPLEFT, textX, y + 5)
+        card.aibaSets:ClearAnchors()
+        card.aibaSets:SetAnchor(TOPLEFT, card, TOPLEFT, valueX, y)
+        y = y + chipsHeight + 8
+    end
     local gain = GainText(suggestion)
     Row(card.aibaGainTag, card.aibaGain, gain and (gain .. "  " .. T.Hex("muted", L("(estimate)"))) or "", gain ~= nil)
 
@@ -1517,15 +1634,9 @@ local function BuildMeta(build)
     return table.concat(parts, "  -  ")
 end
 
-local function BuildSets(build)
-    local names = {}
-    for _, set in ipairs(build.sets or {}) do
-        names[#names + 1] = set.equipped and string.format("%s (%d)", set.name, set.equipped) or set.name
-    end
-    return #names > 0 and table.concat(names, ", ") or L("none")
-end
-
 local CURRENT_ID = "@current"
+-- Build Compare entry for a library build picked with "Compare with me" (kept in Pages.vsLibrary, not saved).
+local LIBRARY_ID = "@library"
 
 local function SetBuildsMessage(text, colorName)
     Pages.buildsMessage = { text = text, color = colorName }
@@ -1541,8 +1652,9 @@ local function BuildCard(canvas, index, build, codeBox)
         c.aibaName:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 12)
         c.aibaMeta = T.Label(c, T.FONTS.small, T.COLORS.muted)
         c.aibaMeta:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 36)
+        c.aibaSets = SetChipRow(c)
+        c.aibaSets:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 60)
         c.aibaBody = T.Label(c, T.FONTS.small, T.COLORS.text)
-        c.aibaBody:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 58)
         c.aibaButtons = {
             T.Button(c, "", 150, 30, "primary"), T.Button(c, "", 130, 30, "secondary"), T.Button(c, "", 80, 30, "secondary"),
             T.Button(c, "", 80, 30, "secondary"), T.Button(c, "", 80, 30, "danger"),
@@ -1552,14 +1664,18 @@ local function BuildCard(canvas, index, build, codeBox)
     T.SetPanelColors(card, T.COLORS.card, T.COLORS.border)
     card.aibaName:SetText(build.name)
     card.aibaMeta:SetText(BuildMeta(build))
+    local setsHeight = FillSetChips(card.aibaSets, BuildSetEntries(build), W - 32)
+    local bodyY = 60 + (setsHeight > 0 and setsHeight + 8 or 0)
+    card.aibaBody:ClearAnchors()
+    card.aibaBody:SetAnchor(TOPLEFT, card, TOPLEFT, 16, bodyY)
     card.aibaBody:SetWidth(W - 32)
-    card.aibaBody:SetText(table.concat({
-        L("Sets") .. ": " .. BuildSets(build),
-        L("Front bar") .. ": " .. NameList(build.skillBars.front, 6),
-        L("Back bar") .. ": " .. NameList(build.skillBars.back, 6),
-        L("Champion") .. ": " .. NameList(build.champion, 12),
-    }, "\n"))
-    local height = 58 + card.aibaBody:GetTextHeight() + 12 + 30 + 14
+    local bodyLines = {}
+    if setsHeight == 0 then bodyLines[1] = L("Sets") .. ": " .. L("none") end
+    bodyLines[#bodyLines + 1] = L("Front bar") .. ": " .. NameList(build.skillBars.front, 6)
+    bodyLines[#bodyLines + 1] = L("Back bar") .. ": " .. NameList(build.skillBars.back, 6)
+    bodyLines[#bodyLines + 1] = L("Champion") .. ": " .. NameList(build.champion, 12)
+    card.aibaBody:SetText(table.concat(bodyLines, "\n"))
+    local height = bodyY + card.aibaBody:GetTextHeight() + 12 + 30 + 14
     card:SetDimensions(W, height)
 
     local buttons = card.aibaButtons
@@ -1700,6 +1816,7 @@ end
 
 local function VersusBuild(id)
     if id == CURRENT_ID then return ADDON.Builds.Snapshot(L("Current character")) end
+    if id == LIBRARY_ID then return Pages.vsLibrary end
     for _, build in ipairs(ADDON.Builds.List()) do
         if build.name == id then return build end
     end
@@ -1708,12 +1825,13 @@ end
 
 local function VersusItems()
     local items = { { id = CURRENT_ID, label = L("Current character") } }
+    if Pages.vsLibrary then items[#items + 1] = { id = LIBRARY_ID, label = L("Library: %s", Pages.vsLibrary.name) } end
     for _, build in ipairs(ADDON.Builds.List()) do items[#items + 1] = { id = build.name, label = build.name } end
     return items
 end
 
 -- Three-column table: label, build A, build B. Rows that differ get a gold tint.
-local function VersusTable(canvas, key, rows, labelFn, nameA, nameB)
+local function VersusTable(canvas, key, rows, labelFn, nameA, nameB, linkSets)
     local W = canvas.width
     local labelW = 120
     local colW = math.floor((W - 32 - labelW - 16) / 2)
@@ -1754,6 +1872,20 @@ local function VersusTable(canvas, key, rows, labelFn, nameA, nameB)
         r.label:SetHidden(false)
         r.label:SetWidth(labelW - 8)
         r.label:SetText(labelFn(row.label))
+        r.label.aibaLink = linkSets and ADDON.Items.SetLink(row.label) or nil
+        r.label:SetColor(T.Unpack(r.label.aibaLink and T.COLORS.gold or T.COLORS.muted))
+        if r.label.aibaLink and not r.label.aibaHit then
+            T.SetMouseHandler(r.label, "OnMouseEnter", function(self)
+                if self.aibaLink then ADDON.Items.ShowTooltip(self, self.aibaLink) end
+            end)
+            T.SetMouseHandler(r.label, "OnMouseExit", function() ADDON.Items.HideTooltip() end)
+            T.SetMouseHandler(r.label, "OnMouseUp", function(self, mouseButton, upInside)
+                if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT and self.aibaLink then
+                    T.Click()
+                    ADDON.Items.Open(self.aibaLink)
+                end
+            end)
+        end
         r.label:ClearAnchors()
         r.label:SetAnchor(TOPLEFT, card, TOPLEFT, 16, y + 4)
         local height = math.max(r.a:GetTextHeight(), r.b:GetTextHeight(), r.label:GetTextHeight()) + 8
@@ -1777,7 +1909,7 @@ end
 local function RenderVersus(canvas)
     local Builds = ADDON.Builds
     local list = Builds.List()
-    if #list == 0 then
+    if #list == 0 and not Pages.vsLibrary then
         EmptyState(canvas, "vsEmpty", T.ICONS.builds, L("No saved builds yet"),
             L("Save your current build, or import builds from friends, on the Builds page. Then compare any two of them here. No AI needed."),
             { label = L("Go to Builds"), onClick = function() UI().ShowPage("builds") end })
@@ -1789,7 +1921,7 @@ local function RenderVersus(canvas)
         for _, item in ipairs(items) do if item.id == id then return true end end
         return false
     end
-    if not valid(Pages.vsA) then Pages.vsA = list[1].name end
+    if not valid(Pages.vsA) then Pages.vsA = (list[1] and list[1].name) or LIBRARY_ID end
     if not valid(Pages.vsB) or Pages.vsB == Pages.vsA then
         Pages.vsB = (list[2] and list[2].name) or CURRENT_ID
         if Pages.vsB == Pages.vsA then Pages.vsB = CURRENT_ID end
@@ -1814,6 +1946,15 @@ local function RenderVersus(canvas)
         diff.differences == 0 and T.Hex("ok", L("These builds are identical."))
             or T.Hex("gold", L("%d differences", diff.differences)),
     }
+    -- Library build next to the character: how much of it the player already has.
+    local libraryBuild = (Pages.vsA == LIBRARY_ID and a) or (Pages.vsB == LIBRARY_ID and b) or nil
+    local otherBuild = libraryBuild and (libraryBuild == a and b or a)
+    local match = libraryBuild and ADDON.Library.Match(libraryBuild, otherBuild)
+    if match then
+        summary[#summary + 1] = T.Hex("ok", L("%s has %d%% of \"%s\": %d/%d sets, %d/%d skills, %d/%d champion stars.",
+            otherBuild.name, match.percent, libraryBuild.name, match.sets.have, match.sets.total,
+            match.skills.have, match.skills.total, match.stars.have, match.stars.total))
+    end
     canvas:Text("vsSummaryText", table.concat(summary, "\n"), T.FONTS.body, T.COLORS.text)
     canvas:Space(6)
     local equipA = canvas:Get("vsEquipA", function(p) return T.Button(p, "", 240, 34, "secondary") end)
@@ -1828,6 +1969,25 @@ local function RenderVersus(canvas)
     canvas:Place(equipB, 252, canvas.y)
     canvas.y = canvas.y + 44
 
+    if libraryBuild then
+        local addButton = canvas:Get("vsLibAdd", function(p) return T.Button(p, "", 200, 34, "primary") end)
+        T.ConfigureButton(addButton, L("Add to my builds"), "primary", function()
+            local stored, reason = ADDON.Library.Add(libraryBuild)
+            UI().Toast(stored and L("Added \"%s\" to your builds.", stored.name) or L(reason), stored and "ok" or "bad")
+        end, true, L("Copies the library build to your saved builds. Nothing changes on your character."))
+        canvas:Place(addButton, 0, canvas.y)
+        if libraryBuild.url then
+            local guide = canvas:Get("vsLibGuide", function(p) return T.Button(p, "", 150, 34, "ghost") end)
+            T.ConfigureButton(guide, L("Open guide"), "ghost", function() RequestOpenUnsafeURL(libraryBuild.url) end, true,
+                L("Opens the full guide by its author in your browser."))
+            canvas:Place(guide, 212, canvas.y)
+        end
+        local back = canvas:Get("vsLibBack", function(p) return T.Button(p, "", 170, 34, "ghost") end)
+        T.ConfigureButton(back, L("Back to Library"), "ghost", function() UI().ShowPage("library") end, true)
+        canvas:Place(back, 374, canvas.y)
+        canvas.y = canvas.y + 44
+    end
+
     local function empty(rows) return #rows == 0 end
     canvas:Section("vsGear", L("Gear"), L("Rows in gold differ"))
     if empty(diff.gear) then
@@ -1835,11 +1995,11 @@ local function RenderVersus(canvas)
     else
         VersusTable(canvas, "vsGearTable", diff.gear, function(slot) return L(ADDON.Collector.SLOT_LABELS[slot] or slot) end, nameA, nameB)
     end
-    canvas:Section("vsSets", L("Sets"))
+    canvas:Section("vsSets", L("Sets"), L(SET_LINK_HINT))
     if empty(diff.sets) then
         canvas:Text("vsNoSets", L("No sets in either build."), T.FONTS.body, T.COLORS.muted)
     else
-        VersusTable(canvas, "vsSetsTable", diff.sets, function(name) return name end, nameA, nameB)
+        VersusTable(canvas, "vsSetsTable", diff.sets, function(name) return name end, nameA, nameB, true)
     end
     canvas:Section("vsFront", L("Front bar"))
     if empty(diff.front) then
@@ -1885,24 +2045,37 @@ local function SetLibraryMessage(text, colorName)
     UI().Toast(text, colorName)
 end
 
-local function LibraryCard(canvas, index, build)
+local function LibraryCard(canvas, index, build, current)
     local W = canvas.width
     local card = canvas:Get("lib" .. index, function(p)
         local c = T.Panel(p)
         c.aibaName = T.Label(c, T.FONTS.h3, T.COLORS.gold)
         c.aibaName:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 12)
+        c.aibaMatch = T.Label(c, T.FONTS.h3, T.COLORS.ok)
+        c.aibaMatch:SetAnchor(TOPRIGHT, c, TOPRIGHT, -16, 12)
         c.aibaMeta = T.Label(c, T.FONTS.small, T.COLORS.muted)
         c.aibaMeta:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 36)
+        c.aibaSets = SetChipRow(c)
+        c.aibaSets:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 60)
         c.aibaBody = T.Label(c, T.FONTS.small, T.COLORS.text)
-        c.aibaBody:SetAnchor(TOPLEFT, c, TOPLEFT, 16, 58)
         c.aibaButtons = { T.Button(c, "", 170, 30, "primary"), T.Button(c, "", 170, 30, "secondary"), T.Button(c, "", 140, 30, "ghost") }
         return c
     end)
     T.SetPanelColors(card, T.COLORS.card, T.COLORS.border)
     card.aibaName:SetText(build.name)
+    card.aibaName:SetWidth(W - 200)
+
+    local match = ADDON.Library.Match(build, current)
+    card.aibaMatch:SetHidden(not match)
+    if match then
+        local color = match.percent >= 70 and "ok" or match.percent >= 35 and "gold" or "muted"
+        card.aibaMatch:SetText(L("%d%% match", match.percent))
+        card.aibaMatch:SetColor(T.Unpack(T.COLORS[color]))
+    end
 
     local meta = { BuildMeta(build) }
     if build.author then meta[#meta + 1] = L("by %s", build.author) end
+    if build.likes and build.likes > 0 then meta[#meta + 1] = L("%d likes", build.likes) end
     card.aibaMeta:SetText(table.concat(meta, "  -  "))
 
     local lines = {}
@@ -1922,16 +2095,30 @@ local function LibraryCard(canvas, index, build)
         end
         if #parts > 0 then lines[#lines + 1] = table.concat(parts, "   ") end
     end
-    lines[#lines + 1] = L("Sets") .. ": " .. BuildSets(build)
     lines[#lines + 1] = L("Front bar") .. ": " .. NameList(build.skillBars.front, 6)
     lines[#lines + 1] = L("Back bar") .. ": " .. NameList(build.skillBars.back, 6)
+    if #build.champion > 0 then lines[#lines + 1] = L("Champion") .. ": " .. NameList(build.champion, 12) end
+    if match then
+        lines[#lines + 1] = T.Hex("muted", L("You already have %d/%d sets, %d/%d skills and %d/%d champion stars of this build.",
+            match.sets.have, match.sets.total, match.skills.have, match.skills.total, match.stars.have, match.stars.total))
+    end
+    local setsHeight = FillSetChips(card.aibaSets, BuildSetEntries(build), W - 32)
+    local bodyY = 60 + (setsHeight > 0 and setsHeight + 8 or 0)
+    card.aibaBody:ClearAnchors()
+    card.aibaBody:SetAnchor(TOPLEFT, card, TOPLEFT, 16, bodyY)
     card.aibaBody:SetWidth(W - 32)
     card.aibaBody:SetText(table.concat(lines, "\n"))
-    local height = 58 + card.aibaBody:GetTextHeight() + 12 + 30 + 14
+    local height = bodyY + card.aibaBody:GetTextHeight() + 12 + 30 + 14
     card:SetDimensions(W, height)
 
-    local add, addCompare = card.aibaButtons[1], card.aibaButtons[2]
-    T.ConfigureButton(add, L("Add to my builds"), "primary", function()
+    local compare, add = card.aibaButtons[1], card.aibaButtons[2]
+    T.ConfigureButton(compare, L("Compare with me"), "primary", function()
+        Pages.vsLibrary = build
+        Pages.vsA = LIBRARY_ID
+        Pages.vsB = CURRENT_ID
+        UI().ShowPage("versus")
+    end, true, L("Shows this build next to your current character, slot by slot. Nothing is saved or changed."))
+    T.ConfigureButton(add, L("Add to my builds"), "secondary", function()
         local stored, reason = ADDON.Library.Add(build)
         if stored then
             SetLibraryMessage(L("Added \"%s\" to your builds.", stored.name), "ok")
@@ -1939,15 +2126,8 @@ local function LibraryCard(canvas, index, build)
             SetLibraryMessage(L(reason), "bad")
         end
     end, true, L("Copies this build to your saved builds. Nothing changes on your character."))
-    T.ConfigureButton(addCompare, L("Add & compare"), "secondary", function()
-        local stored, reason = ADDON.Library.Add(build)
-        if not stored then SetLibraryMessage(L(reason), "bad"); return end
-        Pages.vsA = stored.name
-        Pages.vsB = CURRENT_ID
-        UI().ShowPage("versus")
-    end, true, L("Adds the build and shows it next to your current character."))
-    add:ClearAnchors(); add:SetAnchor(TOPLEFT, card, TOPLEFT, 16, height - 44)
-    addCompare:ClearAnchors(); addCompare:SetAnchor(TOPLEFT, card, TOPLEFT, 194, height - 44)
+    compare:ClearAnchors(); compare:SetAnchor(TOPLEFT, card, TOPLEFT, 16, height - 44)
+    add:ClearAnchors(); add:SetAnchor(TOPLEFT, card, TOPLEFT, 194, height - 44)
     local guide = card.aibaButtons[3]
     guide:SetHidden(not build.url)
     if build.url then
@@ -1987,6 +2167,30 @@ local function EsoHubLinks(canvas)
     canvas.y = canvas.y + 44
 end
 
+local LIBRARY_SORTS = {
+    { id = "popular", label = "Most popular" }, { id = "liked", label = "Most liked" }, { id = "match", label = "Closest to my build" },
+}
+
+local function LibraryFilters()
+    return {
+        class = Pages.libClass, role = Pages.libRole, mode = Pages.libMode, subclassing = Pages.libSubclass,
+        search = Pages.libSearch, sort = Pages.libSort or "popular",
+    }
+end
+
+local function ResetLibraryFilters()
+    Pages.libClass, Pages.libRole, Pages.libMode, Pages.libSubclass, Pages.libSearch = nil, nil, nil, nil, nil
+    Pages.libPage = 1
+end
+
+-- One row of chips for a filter: "All" plus each value; `key` is the Pages field it sets.
+local function LibraryChips(canvas, chipKey, allLabel, values, field, labelFn)
+    local items = { { id = false, label = allLabel } }
+    for _, value in ipairs(values) do items[#items + 1] = { id = value, label = labelFn and labelFn(value) or value } end
+    ChipRow(canvas, chipKey, items, function(item) return (Pages[field] or false) == item.id end,
+        function(item) Pages[field] = item.id or nil; Pages.libPage = 1; UI().Refresh() end)
+end
+
 local function RenderLibrary(canvas)
     local Library = ADDON.Library
     local info = Library.Info()
@@ -2000,14 +2204,72 @@ local function RenderLibrary(canvas)
 
     local subtitle = L("%d builds", info.count)
     if info.updatedAt then
-        subtitle = subtitle .. "  -  " .. L("synced %s ago", ADDON.FormatAge(math.max(0, GetTimeStamp() - info.updatedAt)))
+        subtitle = subtitle .. "  -  " .. L("updated %s ago", ADDON.FormatAge(math.max(0, GetTimeStamp() - info.updatedAt)))
     end
     canvas:Section("libFilter", L("Community builds"), subtitle)
-    local items = { { id = false, label = L("All classes") } }
-    for _, class in ipairs(Library.Classes()) do items[#items + 1] = { id = class, label = class } end
-    ChipRow(canvas, "libClass", items, function(item) return (Pages.libClass or false) == item.id end,
-        function(item) Pages.libClass = item.id or nil; Pages.libPage = 1; UI().Refresh() end)
-    canvas:Space(8)
+
+    -- Search: build name, author, sets, skills, champion stars, mundus.
+    local W = canvas.width
+    local searchBox = canvas:Get("libSearchBox", function(p)
+        local box = T.EditBox(p, W - 260, 34, false, 60)
+        box.aibaEdit:SetHandler("OnEnter", function(edit)
+            Pages.libSearch = edit:GetText()
+            Pages.libPage = 1
+            edit:LoseFocus()
+            UI().Refresh()
+        end)
+        return box
+    end)
+    if not searchBox.aibaEdit:HasFocus() then searchBox.aibaEdit:SetText(Pages.libSearch or "") end
+    canvas:Place(searchBox, 0, canvas.y)
+    local searchButton = canvas:Get("libSearchBtn", function(p) return T.Button(p, "", 120, 34, "primary") end)
+    T.ConfigureButton(searchButton, L("Search"), "primary", function()
+        Pages.libSearch = searchBox.aibaEdit:GetText()
+        Pages.libPage = 1
+        UI().Refresh()
+    end, true, L("Finds builds by name, author, set, skill or champion star. Press Enter in the box to search too."))
+    canvas:Place(searchButton, W - 248, canvas.y)
+    local resetButton = canvas:Get("libResetBtn", function(p) return T.Button(p, "", 116, 34, "ghost") end)
+    T.ConfigureButton(resetButton, L("Reset"), "ghost", function()
+        ResetLibraryFilters()
+        searchBox.aibaEdit:SetText("")
+        UI().Refresh()
+    end, true, L("Clears the search and every filter."))
+    canvas:Place(resetButton, W - 116, canvas.y)
+    canvas.y = canvas.y + 46
+
+    LibraryChips(canvas, "libClass", L("All classes"), Library.Classes(), "libClass")
+    local roles = Library.Roles()
+    if #roles > 0 then LibraryChips(canvas, "libRole", L("All roles"), roles, "libRole", function(id) return L(Library.RoleLabel(id)) end) end
+    local modes = Library.Modes()
+    local modeItems = { { id = false, label = L("PvE & PvP") } }
+    for _, mode in ipairs(modes) do modeItems[#modeItems + 1] = { id = mode, label = mode } end
+    if Library.HasSubclassing() then
+        modeItems[#modeItems + 1] = { id = "sub:only", label = L("Subclassing") }
+        modeItems[#modeItems + 1] = { id = "sub:none", label = L("Class skills only") }
+    end
+    if #modeItems > 1 then
+        ChipRow(canvas, "libMode", modeItems, function(item)
+            if item.id == false then return Pages.libMode == nil and Pages.libSubclass == nil end
+            if item.id == "sub:only" or item.id == "sub:none" then return Pages.libSubclass == item.id:sub(5) end
+            return Pages.libMode == item.id
+        end, function(item)
+            if item.id == false then
+                Pages.libMode, Pages.libSubclass = nil, nil
+            elseif item.id == "sub:only" or item.id == "sub:none" then
+                local value = item.id:sub(5)
+                Pages.libSubclass = Pages.libSubclass ~= value and value or nil
+            else
+                Pages.libMode = Pages.libMode ~= item.id and item.id or nil
+            end
+            Pages.libPage = 1
+            UI().Refresh()
+        end)
+    end
+    local sortItems = {}
+    for _, sort in ipairs(LIBRARY_SORTS) do sortItems[#sortItems + 1] = { id = sort.id, label = L(sort.label) } end
+    ChipRow(canvas, "libSort", sortItems, function(item) return (Pages.libSort or "popular") == item.id end,
+        function(item) Pages.libSort = item.id; Pages.libPage = 1; UI().Refresh() end)
 
     local message = Pages.libraryMessage
     if message then
@@ -2015,12 +2277,17 @@ local function RenderLibrary(canvas)
         canvas:Space(4)
     end
 
-    local shown, pages, page, total = Library.Filter(Pages.libClass, Pages.libPage)
+    local filters = LibraryFilters()
+    filters.current = ADDON.Builds.Snapshot(L("Current character"))
+    local shown, pages, page, total = Library.Filter(filters, Pages.libPage)
     Pages.libPage = page
+    canvas:Text("libCount", total == info.count and L("Showing all %d builds", total) or L("%d of %d builds match", total, info.count),
+        T.FONTS.small, T.COLORS.muted)
+    canvas:Space(6)
     if total == 0 then
-        canvas:Text("libNone", L("No builds for this class yet."), T.FONTS.body, T.COLORS.muted)
+        canvas:Text("libNone", L("No build matches. Try fewer words or press Reset."), T.FONTS.body, T.COLORS.muted)
     end
-    for index, build in ipairs(shown) do LibraryCard(canvas, index, build) end
+    for index, build in ipairs(shown) do LibraryCard(canvas, index, build, filters.current) end
 
     if pages > 1 then
         local prev = canvas:Get("libPrev", function(p) return T.Button(p, "", 120, 32, "secondary") end)
@@ -2032,9 +2299,15 @@ local function RenderLibrary(canvas)
         local nextButton = canvas:Get("libNext", function(p) return T.Button(p, "", 120, 32, "secondary") end)
         T.ConfigureButton(nextButton, L("Next"), "secondary", function() Pages.libPage = page + 1; UI().Refresh() end, page < pages)
         canvas:Place(nextButton, 260, canvas.y)
+        local firstButton = canvas:Get("libFirst", function(p) return T.Button(p, "", 100, 32, "ghost") end)
+        T.ConfigureButton(firstButton, L("First"), "ghost", function() Pages.libPage = 1; UI().Refresh() end, page > 1)
+        canvas:Place(firstButton, 392, canvas.y)
+        local lastButton = canvas:Get("libLast", function(p) return T.Button(p, "", 100, 32, "ghost") end)
+        T.ConfigureButton(lastButton, L("Last"), "ghost", function() Pages.libPage = pages; UI().Refresh() end, page < pages)
+        canvas:Place(lastButton, 500, canvas.y)
         canvas.y = canvas.y + 44
     end
-    canvas:Text("libNote", T.Hex("muted", L("Library builds are checked and cleaned when loaded. Adding one never changes your character; use Equip on the Builds page for that.")),
+    canvas:Text("libNote", T.Hex("muted", L("Library builds are checked and cleaned when loaded. Adding or comparing one never changes your character; use Equip for that. Builds from eso-hub.com use English names, so the match % works best with the English game client.")),
         T.FONTS.tiny, T.COLORS.muted)
     canvas:Space(8)
     EsoHubLinks(canvas)
