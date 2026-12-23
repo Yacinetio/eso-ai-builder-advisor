@@ -14,9 +14,10 @@ Library.MAX_BUNDLED = 2000
 Library.PAGE_SIZE = 5
 Library.MAX_CLASSES = 8
 
--- eso-hub roles, in display order. Builds from other sources fall back to their goal.
+-- eso-hub roles, in display order (`tags`: how eso-hub writes them). Builds from other sources fall back to their goal.
 Library.ROLES = {
-    { id = "Stamina", label = "Stamina DPS" }, { id = "Magicka", label = "Magicka DPS" },
+    { id = "Stamina", label = "Stamina DPS", tags = { "Stamina Damage Dealer", "Stamina DD" } },
+    { id = "Magicka", label = "Magicka DPS", tags = { "Magicka Damage Dealer", "Magicka DD" } },
     { id = "Tank", label = "Tank" }, { id = "Healer", label = "Healer" }, { id = "Support", label = "Support" },
     { id = "Solo", label = "Solo" }, { id = "dps", label = "Damage" }, { id = "Other", label = "Other" },
 }
@@ -48,6 +49,9 @@ end
 local function RoleOf(build)
     for _, role in ipairs(Library.ROLES) do
         if HasTag(build, role.id) then return role.id end
+        for _, tag in ipairs(role.tags or {}) do
+            if HasTag(build, tag) then return role.id end
+        end
     end
     return build.goal and GOAL_ROLES[build.goal] or nil
 end

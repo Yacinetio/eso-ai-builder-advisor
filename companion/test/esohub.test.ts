@@ -196,6 +196,10 @@ test("the addon ships the eso-hub bundle and loads it", () => {
   const count = Number(vm.eval("#AIBuildAdvisor.Library.All()"));
   if (fs.readFileSync(file, "utf8").includes("B[#B + 1]")) {
     assert.ok(count > 100, `bundled builds load (${count})`);
-    assert.match(vm.open("library"), /Community builds/);
+    const text = vm.open("library");
+    assert.match(text, /COMMUNITY BUILDS/);
+    assert.match(text, /Stamina DPS\nMagicka DPS\nTank\nHealer/, "eso-hub's \"Damage Dealer\" roles get their own filters");
+    vm.click("Magicka DPS");
+    assert.match(vm.windowText(), /\d+ of \d+ builds match/);
   }
 });
