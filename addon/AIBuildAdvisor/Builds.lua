@@ -657,10 +657,10 @@ end
 -- { label, a, b, same } and a/b are display text (nil when empty).
 function Builds.Compare(a, b)
     local result = { gear = {}, sets = {}, front = {}, back = {}, champion = {}, differences = 0 }
-    local function add(list, label, textA, textB, same)
+    local function add(list, label, textA, textB, same, itemA, itemB)
         if same == nil then same = textA == textB end
         if not same then result.differences = result.differences + 1 end
-        list[#list + 1] = { label = label, a = textA, b = textB, same = same }
+        list[#list + 1] = { label = label, a = textA, b = textB, same = same, itemA = itemA, itemB = itemB }
     end
 
     local gearA, gearB, seen = ByKey(a.gear, "slot"), ByKey(b.gear, "slot"), {}
@@ -673,7 +673,8 @@ function Builds.Compare(a, b)
     end
     for _, slot in ipairs(slots) do
         if gearA[slot] or gearB[slot] then
-            add(result.gear, slot, GearText(gearA[slot]), GearText(gearB[slot]), GearSame(gearA[slot], gearB[slot]))
+            add(result.gear, slot, GearText(gearA[slot]), GearText(gearB[slot]), GearSame(gearA[slot], gearB[slot]),
+                gearA[slot], gearB[slot])
         end
     end
 

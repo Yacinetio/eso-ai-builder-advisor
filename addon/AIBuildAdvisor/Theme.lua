@@ -224,6 +224,22 @@ function T.SetMouseHandler(control, event, fn)
     T.HitArea(control):SetHandler(event, fn and function(_, ...) return fn(control, ...) end)
 end
 
+-- The window and its modal draw at DT_HIGH/DL_OVERLAY, which hides the game's tooltips behind them.
+-- Raise each tooltip and its top-level container above both.
+function T.RaiseTooltips()
+    for _, tooltip in ipairs({ ItemTooltip, InformationTooltip, AbilityTooltip, PopupTooltipTopLevel }) do
+        local control = tooltip
+        while control and control ~= GuiRoot do
+            pcall(function()
+                control:SetDrawTier(DT_HIGH)
+                control:SetDrawLayer(DL_OVERLAY)
+                control:SetDrawLevel(200)
+            end)
+            control = control.GetParent and control:GetParent() or nil
+        end
+    end
+end
+
 function T.Tooltip(control, textOrFn)
     T.SetMouseHandler(control, "OnMouseEnter", function(self)
         local text = type(textOrFn) == "function" and textOrFn() or textOrFn

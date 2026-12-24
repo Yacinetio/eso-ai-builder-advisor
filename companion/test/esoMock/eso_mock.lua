@@ -7,7 +7,7 @@ table.maxn = table.maxn or function(t)
     return max
 end
 
-__log = { chat = {}, reloads = 0, urls = {}, sounds = 0, tooltips = {} }
+__log = { chat = {}, reloads = 0, urls = {}, sounds = 0, tooltips = {}, pieceTraits = {} }
 
 -- ---------------------------------------------------------------------------
 -- Constants
@@ -277,7 +277,8 @@ function GetItemSetCollectionPieceInfo(id, index)
 end
 function GetItemSetCollectionPieceItemLink(pieceId, style, trait)
     assertNumber(pieceId, "piece id"); assertNumber(style, "link style"); assertNumber(trait, "trait")
-    return "|H1:item:" .. pieceId .. ":370:50|h|h"
+    __log.pieceTraits[#__log.pieceTraits + 1] = pieceId .. ":" .. trait
+    return "|H1:item:" .. pieceId .. ":30:1|h|h"
 end
 __shift = false
 function IsShiftKeyDown() return __shift end
@@ -411,7 +412,11 @@ function GetItemLinkName(link)
 end
 function GetItemLinkItemId(link) return itemFromLink(link)[4] end
 -- The ring is mythic.
-function GetItemLinkDisplayQuality(link) return itemFromLink(link)[4] == 109 and 6 or 5 end
+function GetItemLinkDisplayQuality(link)
+    local item = itemFromLink(link)
+    if item then return item[4] == 109 and 6 or 5 end
+    return tonumber(link:match("item:%d+:(%d+)")) == 370 and 5 or 2
+end
 function GetItemLinkRequiredChampionPoints(link) return 160 end
 function GetItemLinkIcon(link) return "/esoui/art/icons/gear_" .. itemFromLink(link)[4] .. ".dds" end
 function GetItemLinkTraitInfo(link) return 18, "Divines" end

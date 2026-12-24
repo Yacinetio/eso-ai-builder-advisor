@@ -12,5 +12,6 @@
 
 1. Update `ADDON.version` in `AIBuildAdvisor.lua`, `## Version:` and `## AddOnVersion:` in the manifest, and the companion version in `companion/package.json`.
 2. Move the Changelog entries from "Unreleased" to the new version.
-3. Wait for CI to pass; download the `AIBuildAdvisor-addon` artifact.
-4. Upload the zip to ESOUI and create a GitHub release.
+3. Wait for CI to pass, or build the zip yourself with `powershell -File scripts\package-addon.ps1` (writes `release\AIBuildAdvisor-<version>.zip`, folder `AIBuildAdvisor/` at the top, `/` separators).
+4. Upload the zip to ESOUI (Minion lists it from there) and create a GitHub release.
+5. `docs\screenshots` holds the images for the ESOUI listing. They come from the interactive preview (`docs\preview`), not the game; replace them with in-game captures when you have them.

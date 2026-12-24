@@ -55,6 +55,19 @@ function Items.SetId(name)
     return index[key] or index[(key:gsub("^perfected ", ""))]
 end
 
+-- Collection links show a low quality item. Rewrite the link to a champion-160 legendary (subtype 370, level 50)
+-- and keep that only when the game confirms the quality, so a wrong guess can never break the preview.
+local function Legendary(link)
+    local head, tail = link:match("^(|H%d+:item:%d+:)%d+:%d+(.*)$")
+    if not head then return link end
+    local boosted = head .. "370:50" .. tail
+    local ok, quality = pcall(GetItemLinkDisplayQuality, boosted)
+    local legendary = ITEM_DISPLAY_QUALITY_LEGENDARY or ITEM_QUALITY_LEGENDARY or 5
+    if ok and quality == legendary then return boosted end
+    return link
+end
+Items.Legendary = Legendary
+
 local function CollectionLink(setId)
     if type(GetNumItemSetCollectionPieces) ~= "function" then return nil end
     local ok, link = pcall(function()
@@ -71,7 +84,70 @@ local function CollectionLink(setId)
         end
         return fallback
     end)
-    return ok and link or nil
+    return ok and link and Legendary(link) or nil
+end
+
+-- Build slots (as in saved and library builds) and the equip slots the Sets collection reports them under.
+local function WantedSlots(slot)
+    local one = {
+        head = EQUIP_SLOT_HEAD, shoulders = EQUIP_SLOT_SHOULDERS, chest = EQUIP_SLOT_CHEST, hands = EQUIP_SLOT_HAND,
+        waist = EQUIP_SLOT_WAIST, legs = EQUIP_SLOT_LEGS, feet = EQUIP_SLOT_FEET, neck = EQUIP_SLOT_NECK,
+    }
+    if one[slot] then return { [one[slot]] = true } end
+    if slot == "ring1" or slot == "ring2" then return { [EQUIP_SLOT_RING1] = true, [EQUIP_SLOT_RING2] = true } end
+    if slot == "mainHand" or slot == "backupMain" then return { [EQUIP_SLOT_MAIN_HAND] = true, [EQUIP_SLOT_BACKUP_MAIN] = true } end
+    if slot == "offHand" or slot == "backupOff" then return { [EQUIP_SLOT_OFF_HAND] = true, [EQUIP_SLOT_BACKUP_OFF] = true } end
+    return nil
+end
+
+local function WeightType(text)
+    local key = Key(text or "")
+    if key == "light" then return ARMORTYPE_LIGHT end
+    if key == "medium" then return ARMORTYPE_MEDIUM end
+    if key == "heavy" then return ARMORTYPE_HEAVY end
+    return nil
+end
+
+local traitIndex
+local function TraitType(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    if not traitIndex then
+        traitIndex = {}
+        for n = 1, 40 do
+            local ok, text = pcall(GetString, "SI_ITEMTRAITTYPE", n)
+            if ok and type(text) == "string" and text ~= "" then traitIndex[Key(Clean(text))] = n end
+        end
+    end
+    return traitIndex[Key(name)]
+end
+
+-- The piece of the set that fits a build item (slot, weight, trait), shown as a legendary.
+local function PieceLink(item)
+    local setId = Items.SetId(item.set)
+    local wanted = WantedSlots(item.slot)
+    if not setId or not wanted or type(GetNumItemSetCollectionPieces) ~= "function" then return nil end
+    local weight, trait = WeightType(item.armorType), TraitType(item.trait)
+    local ok, link = pcall(function()
+        for i = 1, GetNumItemSetCollectionPieces(setId) do
+            local pieceId, slot = GetItemSetCollectionPieceInfo(setId, i)
+            if pieceId and wanted[slot] then
+                local fits = true
+                if weight then
+                    local plain = GetItemSetCollectionPieceItemLink(pieceId, LINK_STYLE_BRACKETS, ITEM_TRAIT_TYPE_NONE)
+                    local okWeight, armor = pcall(GetItemLinkArmorType, plain)
+                    fits = not okWeight or armor == weight
+                end
+                if fits then
+                    local link = GetItemSetCollectionPieceItemLink(pieceId, LINK_STYLE_BRACKETS, trait or ITEM_TRAIT_TYPE_NONE)
+                    if (type(link) ~= "string" or link == "") and trait then
+                        link = GetItemSetCollectionPieceItemLink(pieceId, LINK_STYLE_BRACKETS, ITEM_TRAIT_TYPE_NONE)
+                    end
+                    if type(link) == "string" and link ~= "" then return link end
+                end
+            end
+        end
+    end)
+    return ok and link and Legendary(link) or nil
 end
 
 -- A piece of that set you are wearing (also covers crafted sets).
@@ -95,6 +171,20 @@ function Items.SetLink(name)
         linkCache[key] = (setId and CollectionLink(setId)) or WornLink(key) or false
     end
     return linkCache[key] or nil
+end
+
+-- Link for one build piece (set, slot, weight, trait): the matching legendary piece, else the set's preview.
+-- The enchantment cannot be put in the link; it stays in the row text.
+local gearCache = {}
+function Items.GearLink(item)
+    if type(item) ~= "table" then return nil end
+    if type(item.link) == "string" and item.link ~= "" then return item.link end
+    if type(item.set) ~= "string" or item.set == "" then return nil end
+    local key = table.concat({ Key(item.set), tostring(item.slot), Key(item.armorType or ""), Key(item.trait or "") }, "|")
+    if gearCache[key] == nil then
+        gearCache[key] = PieceLink(item) or Items.SetLink(item.set) or false
+    end
+    return gearCache[key] or nil
 end
 
 -- Set names written in a text (e.g. an AI suggestion), longest names first, without overlaps.

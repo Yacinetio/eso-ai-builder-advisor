@@ -311,7 +311,18 @@ test("set names preview like linked items in the Library, Build Compare, Gear ta
   vm.hover("Order's Wrath");
   assert.equal(last("tooltips"), "|H1:item:3032:370:50|h|h");
 
+  // Gear cells: the build's head piece is a legendary of its set with its trait; your own piece opens as itself.
+  vm.hover("Kinras's Wrath | Divines");
+  assert.equal(last("tooltips"), "|H1:item:3021:370:50|h|h");
+  vm.run(`__gear = AIBuildAdvisor.Items.GearLink({ set = "Pillar of Nirn", slot = "chest", armorType = "Heavy", trait = "ITEMTRAITTYPE_18" })`);
+  assert.equal(vm.eval("__gear"), "|H1:item:3012:370:50|h|h");
+  assert.equal(last("pieceTraits"), "3012:18", "the trait is passed to the game");
+  assert.equal(vm.eval('AIBuildAdvisor.Items.GearLink({ link = "|H1:item:1:2:3|h|h", set = "Pillar of Nirn", slot = "head" })'), "|H1:item:1:2:3|h|h");
+  assert.equal(vm.eval('tostring(AIBuildAdvisor.Items.GearLink({ set = "Mystery Crafted", slot = "head" }))'), "nil");
+
   vm.open("gear");
+  vm.click("Pillar of Nirn Hat");
+  assert.equal(last("popups"), "|H1:item:101:363:50|h|h", "an equipped item opens as itself");
   vm.click("Pillar of Nirn Hat");
   assert.equal(last("popups"), "|H1:item:101:363:50|h|h", "an equipped item opens as itself");
 

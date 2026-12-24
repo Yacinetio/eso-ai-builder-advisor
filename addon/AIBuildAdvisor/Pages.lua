@@ -1924,6 +1924,24 @@ local function VersusTable(canvas, key, rows, labelFn, nameA, nameB, linkSets)
         end
         setCell(r.a, row.a, x1)
         setCell(r.b, row.b, x2)
+        -- Gear cells show the piece as a legendary item tooltip (with its trait) and open it on click.
+        for _, side in ipairs({ { r.a, row.itemA }, { r.b, row.itemB } }) do
+            local cell, item = side[1], side[2]
+            cell.aibaLink = item and ADDON.Items.GearLink(item) or nil
+            if cell.aibaLink and not cell.aibaHooked then
+                cell.aibaHooked = true
+                T.SetMouseHandler(cell, "OnMouseEnter", function(self)
+                    if self.aibaLink then ADDON.Items.ShowTooltip(self, self.aibaLink) end
+                end)
+                T.SetMouseHandler(cell, "OnMouseExit", function() ADDON.Items.HideTooltip() end)
+                T.SetMouseHandler(cell, "OnMouseUp", function(self, mouseButton, upInside)
+                    if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT and self.aibaLink then
+                        T.Click()
+                        ADDON.Items.Open(self.aibaLink)
+                    end
+                end)
+            end
+        end
         r.label:SetHidden(false)
         r.label:SetWidth(labelW - 8)
         r.label:SetText(labelFn(row.label))

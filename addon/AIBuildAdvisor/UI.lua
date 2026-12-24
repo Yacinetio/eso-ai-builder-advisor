@@ -465,6 +465,7 @@ function UI.Open(pageId)
     end
     if pageId then UI.ShowPage(pageId, true) end
     if not UI.IsOpen() then
+        T.RaiseTooltips()
         UI.OnShowing()
         SCENE_MANAGER:ShowTopLevel(UI.window)
     end
