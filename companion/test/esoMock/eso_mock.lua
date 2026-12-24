@@ -22,6 +22,7 @@ DL_OVERLAY = 3
 MOUSE_BUTTON_INDEX_LEFT = 1
 SCENE_SHOWING, SCENE_SHOWN, SCENE_HIDING, SCENE_HIDDEN = "showing", "shown", "hiding", "hidden"
 EVENT_ADD_ON_LOADED, EVENT_PLAYER_ACTIVATED = 65536, 131072
+EVENT_LOOT_RECEIVED = 131073
 SOUNDS = { DEFAULT_CLICK = "Click" }
 FRAGMENT_GROUP = { MOUSE_DRIVEN_UI_WINDOW = { "mouse" } }
 
@@ -407,6 +408,8 @@ function GetItemLink(bag, slot)
     return item and ("|H1:item:" .. item[4] .. ":363:50|h|h") or ""
 end
 function GetItemLinkName(link)
+    local reagent = __reagentNames[tonumber(link:match("item:(%d+)"))]
+    if reagent then return reagent .. "^n" end
     if link == POTION_LINK then return "Crown Tri-Restoration Potion" end
     return itemFromLink(link)[1]
 end
@@ -546,6 +549,27 @@ function GetUnitBuffInfo(unit, i)
 end
 function GetFrameTimeSeconds() return 110 end
 function GetTimeStamp() return 1766400000 end
+
+-- Harvesting: the player's map position, plus a stand-in for the world map's custom pin API.
+__reagentNames = { [30157] = "Columbine", [30160] = "Lady's Smock", [30153] = "Blue Entoloma" }
+__map = { id = 1, name = "Summerset^n", x = 0.421, y = 0.173 }
+function GetCurrentMapId() return __map.id end
+function GetMapName() return __map.name end
+function GetMapPlayerPosition(unit) assert(unit == "player"); return __map.x, __map.y, 0, true end
+__log.pins = { types = {}, refreshes = 0 }
+ZO_MAP_TOOLTIP_MODE = { INFORMATION = 1 }
+function ZO_WorldMap_AddCustomPin(pinType, addCallback, resizeCallback, layout, tooltip)
+    assert(type(pinType) == "string" and type(addCallback) == "function", "bad custom pin")
+    assert(type(layout.texture) == "string" and type(tooltip.creator) == "function", "bad pin layout")
+    _G[pinType] = 9000
+    __log.pins.types[#__log.pins.types + 1] = pinType
+    __log.pins.add = addCallback
+end
+function ZO_WorldMap_SetCustomPinEnabled(pinType, enabled) assert(type(pinType) == "number"); __log.pins.enabled = enabled end
+function ZO_WorldMap_RefreshCustomPinsOfType(pinType)
+    assert(type(pinType) == "number")
+    __log.pins.refreshes = __log.pins.refreshes + 1
+end
 
 -- Test knobs: the client language and the gamepad preference.
 __language, __gamepad = "en", false

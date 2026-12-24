@@ -72,6 +72,7 @@ Requirements: ESO on PC/Mac, [Node.js](https://nodejs.org) 20 or newer, and Git 
    - or click the floating launcher button (hide or show it with the **Icon** button at the top right of the window, or `/aiba launcher`).
 9. **Analyze.** On the Advisor page press **Analyze**. The UI reloads briefly to hand the build to the companion, and again to load the advice. Results appear on the AI Advice and Compare pages.
 10. **Optional, ready-made builds:** run `aiba library eso-hub` (top builds of every class from eso-hub.com, a few minutes the first time) and/or `aiba library sync` (community builds), type `/reloadui`, then open the **Library** page (`/aiba library`).
+11. **Optional, reagent map:** just harvest plants as usual. The **Reagents** page (`/aiba reagents`) shows where each alchemy reagent is most common, from your own pickups, and can pin the best spots on the world map. No companion needed.
 
 To update later: `git pull`, `npm run build` in `companion`, then `aiba update-addon`, and `/reloadui` in game.
 

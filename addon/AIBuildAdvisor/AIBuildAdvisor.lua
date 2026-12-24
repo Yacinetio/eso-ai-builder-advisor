@@ -64,6 +64,7 @@ local DEFAULTS = {
     launcher = { shown = true, x = nil, y = nil },
     lastPage = "advisor",
     support = { hidden = false, results = 0 },
+    harvest = { pins = true, zones = {}, names = {} },
 }
 
 function ADDON.Print(message)
@@ -315,6 +316,8 @@ local function HandleSlashCommand(args)
         ADDON.UI.Open("versus")
     elseif command == "library" then
         ADDON.UI.Open("library")
+    elseif command == "reagents" then
+        ADDON.UI.Open("reagents")
     elseif command == "connect" then
         ADDON.ConnectAI()
     elseif command == "analyze" then
@@ -343,6 +346,7 @@ local function OnAddOnLoaded(_, addonName)
 
     -- Fonts and colors must be set before any control is created.
     ADDON.Settings.ApplyAppearance()
+    ADDON.Harvest.Init()
     ADDON.UI.Init()
     ADDON.Settings.ApplyWindow()
     ADDON.Settings.RegisterPanel()

@@ -5,7 +5,7 @@ local T = ADDON.Theme
 local Pages = {}
 ADDON.Pages = Pages
 
-Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare", "builds", "versus", "library", "support" }
+Pages.ORDER = { "advisor", "character", "gear", "skills", "champion", "advice", "compare", "builds", "versus", "library", "reagents", "support" }
 Pages.filter = "all"
 Pages.hideDone = false
 
@@ -2533,6 +2533,110 @@ local function RenderSupport(canvas)
 end
 
 -- ---------------------------------------------------------------------------
+-- Page: Reagents (harvest recorder statistics)
+-- ---------------------------------------------------------------------------
+local function Percent(share) return string.format("%d%%", math.floor(share * 100 + 0.5)) end
+
+-- A row with a name on the left and a share bar on the right. Returns the row.
+local function ShareRow(canvas, key, selectable)
+    local W = canvas.width
+    local row = canvas:Get(key, function(p)
+        local c = selectable and T.Selectable(p) or T.Panel(p)
+        c.aibaName = T.Label(c, T.FONTS.body)
+        c.aibaName:SetAnchor(LEFT, c, LEFT, 14, 0)
+        c.aibaBar = T.ProgressBar(c, 300, 20)
+        c.aibaBar:SetAnchor(RIGHT, c, RIGHT, -14, 0)
+        return c
+    end)
+    row:SetDimensions(W, 34)
+    row.aibaName:SetWidth(W - 360)
+    canvas:Place(row, 0, canvas.y)
+    canvas.y = canvas.y + 38
+    return row
+end
+
+local function RenderReagents(canvas)
+    local H = ADDON.Harvest
+    local data = H.Data()
+    local items = H.Items()
+
+    if #items == 0 then
+        InfoCard(canvas, "rgEmpty", {
+            icon = T.ICONS.reagents, title = L("Nothing recorded yet"),
+            body = L("Pick plants (Columbine, Lady's Smock, Blue Entoloma...) as you normally do. Every pickup is remembered with the zone and the spot on the map, so this tab can show where each reagent is most common.")
+                .. "\n" .. T.Hex("muted", L("The more you harvest, the better the numbers. Nothing is sent anywhere.")),
+        })
+    else
+        local selected = H.Selected()
+        local choices = {}
+        for _, item in ipairs(items) do
+            choices[#choices + 1] = { id = item.id, label = L("%s  -  %d picked in %d zone(s)", item.name, item.count, item.zones) }
+        end
+        canvas:Section("rgPick", L("Reagent"), L("%d plants recorded", H.Total()))
+        Dropdown(canvas, "rgDrop", choices, selected, function(item)
+            H.Select(item.id)
+            Pages.reagentZone = nil
+            UI().Refresh()
+        end)
+
+        local zones = H.Zones(selected)
+        canvas:Section("rgZones", L("Best zones"),
+            L("Share of the plants picked there that were %s (needs %d plants to be ranked)", H.ItemName(selected), H.MIN_SAMPLE))
+        local zone
+        for _, entry in ipairs(zones) do
+            if entry.mapId == Pages.reagentZone then zone = entry end
+        end
+        zone = zone or zones[1]
+        for index, entry in ipairs(zones) do
+            if index > 8 then break end
+            local row = ShareRow(canvas, "rgZone" .. index, true)
+            row.aibaName:SetText(entry.name)
+            row.aibaName:SetColor(T.Unpack(entry.reliable and T.COLORS.text or T.COLORS.muted))
+            T.SetProgress(row.aibaBar, entry.share, entry.reliable and T.COLORS.ok or T.COLORS.warn,
+                string.format("%s  (%d / %d)", Percent(entry.share), entry.count, entry.total))
+            row.aibaOnClick = function()
+                Pages.reagentZone = entry.mapId
+                UI().Refresh()
+            end
+            T.SetSelected(row, zone ~= nil and zone.mapId == entry.mapId)
+        end
+
+        if zone then
+            local spots = H.Spots(zone.mapId, selected, 8)
+            canvas:Section("rgSpots", L("Hot spots in %s", zone.name),
+                L("Map positions (0-100) with the most pickups; open the world map to see them as pins"))
+            for index, spot in ipairs(spots) do
+                local row = ShareRow(canvas, "rgSpot" .. index, false)
+                row.aibaName:SetText(string.format("x %d   y %d", math.floor(spot.x * 100), math.floor(spot.y * 100)))
+                T.SetProgress(row.aibaBar, spot.share, T.COLORS.gold,
+                    string.format("%s  (%d / %d)", Percent(spot.share), spot.count, spot.total))
+            end
+        end
+    end
+
+    canvas:Section("rgOpt", L("Options"))
+    canvas:Text("rgNote", L("Chests and monsters that drop plants are counted too. Percentages are your own pickups, not game-wide drop rates."),
+        T.FONTS.small, T.COLORS.muted)
+    canvas:Space(10)
+    local pins = canvas:Get("rgPins", function(p) return T.Button(p, "", 260, 32, "secondary") end)
+    T.ConfigureButton(pins, data.pins and L("Map pins: on") or L("Map pins: off"), "secondary", function()
+        H.SetPins(not data.pins)
+        UI().Refresh()
+    end, true, L("Shows the best spots of the chosen reagent on the world map."))
+    canvas:Place(pins, 0, canvas.y)
+    local reset = canvas:Get("rgReset", function(p) return T.Button(p, "", 200, 32, "ghost") end)
+    T.ConfigureButton(reset, L("Reset recorded data"), "ghost", function()
+        UI().Confirm(L("Reset recorded data?"), L("All recorded harvests will be deleted. This cannot be undone."), L("Reset"), function()
+            H.Reset()
+            Pages.reagentZone = nil
+            UI().Refresh()
+        end)
+    end, #items > 0)
+    reset:SetAnchor(TOPLEFT, pins, TOPRIGHT, 12, 0)
+    canvas.y = canvas.y + 44
+end
+
+-- ---------------------------------------------------------------------------
 -- Page definitions (title and subtitle are translated when shown)
 -- ---------------------------------------------------------------------------
 Pages.DEFS = {
@@ -2571,6 +2675,10 @@ Pages.DEFS = {
     library = {
         title = "Library", subtitle = "Builds shared by the community - add one with a click",
         icon = T.ICONS.library, render = RenderLibrary,
+    },
+    reagents = {
+        title = "Reagents", subtitle = "Where each alchemy plant grows, from your own harvests",
+        icon = T.ICONS.reagents, render = RenderReagents,
     },
     support = {
         title = "Support", subtitle = "Thank the authors or contact us for enhancements",

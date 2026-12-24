@@ -108,6 +108,7 @@ T.ICONS = {
     versus    = "/esoui/art/mainmenu/menubar_group_up.dds",
     library   = "/esoui/art/mainmenu/menubar_guilds_up.dds",
     support   = "/esoui/art/mainmenu/menubar_mail_up.dds",
+    reagents  = "/esoui/art/mainmenu/menubar_map_up.dds",
     crown     = "/esoui/art/mainmenu/menubar_crownstore_up.dds",
     dps        = "/esoui/art/lfg/lfg_icon_dps.dds",
     tank      = "/esoui/art/lfg/lfg_icon_tank.dds",

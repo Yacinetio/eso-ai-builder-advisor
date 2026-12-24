@@ -25,6 +25,7 @@ Applier.lua
 Builds.lua
 Library.lua
 Items.lua
+Harvest.lua
 Theme.lua
 Settings.lua
 Pages.lua
