@@ -127,6 +127,58 @@ local function ChipRow(canvas, key, items, isSelected, onSelect)
     canvas.y = canvas.y + chipH + 12
 end
 
+-- Drop-down list: a button showing the choice; clicking it opens the list under it. One list is open at a time (Pages.openDropdown).
+local function Dropdown(canvas, key, items, selectedId, onSelect, emptyLabel)
+    local current
+    for _, item in ipairs(items) do if item.id == selectedId then current = item end end
+    local header = canvas:Get(key, function(p)
+        local c = T.Selectable(p)
+        c.aibaLabel = T.Label(c, T.FONTS.body)
+        c.aibaLabel:SetAnchor(LEFT, c, LEFT, 14, 0)
+        c.aibaCaret = T.Label(c, T.FONTS.body, T.COLORS.gold)
+        c.aibaCaret:SetAnchor(RIGHT, c, RIGHT, -14, 0)
+        return c
+    end)
+    local open = Pages.openDropdown == key
+    header:SetDimensions(canvas.width, 36)
+    header.aibaLabel:SetWidth(canvas.width - 60)
+    header.aibaLabel:SetText(current and current.label or emptyLabel or "")
+    header.aibaLabel:SetColor(T.Unpack(current and T.COLORS.text or T.COLORS.muted))
+    header.aibaCaret:SetText(open and "^" or "v")
+    header.aibaOnClick = function()
+        Pages.openDropdown = (not open) and key or nil
+        UI().Refresh()
+    end
+    T.SetSelected(header, open)
+    canvas:Place(header, 0, canvas.y)
+    canvas.y = canvas.y + 40
+    if not open then
+        canvas.y = canvas.y + 6
+        return
+    end
+    for index, item in ipairs(items) do
+        local row = canvas:Get(key .. "Row" .. index, function(p)
+            local c = T.Selectable(p)
+            c.aibaLabel = T.Label(c, T.FONTS.small)
+            c.aibaLabel:SetAnchor(LEFT, c, LEFT, 14, 0)
+            return c
+        end)
+        local selected = item.id == selectedId
+        row:SetDimensions(canvas.width - 24, 30)
+        row.aibaLabel:SetWidth(canvas.width - 60)
+        row.aibaLabel:SetText(item.label)
+        row.aibaLabel:SetColor(T.Unpack(selected and T.COLORS.gold or T.COLORS.text))
+        row.aibaOnClick = function()
+            Pages.openDropdown = nil
+            onSelect(item)
+        end
+        T.SetSelected(row, selected)
+        canvas:Place(row, 24, canvas.y)
+        canvas.y = canvas.y + 32
+    end
+    canvas.y = canvas.y + 10
+end
+
 -- Row of equal-width selectable cards: icon (optional), title, description.
 local function CardChoiceRow(canvas, key, items, height, isSelected, onSelect, decorate)
     local gap = 12
@@ -696,6 +748,7 @@ local function RenderGear(canvas)
 
     GearSummary(canvas, gear, sets, weights)
     TabAnalysis(canvas, "gear", "gear")
+    Pages.TabCompare(canvas, "gear")
 
     canvas:Section("gear", L("Equipped items"), L("Hover an item for its full tooltip, click to open it, Shift+click to link it in chat"))
     if #gear == 0 then canvas:Text("noGear", L("Nothing equipped."), T.FONTS.body, T.COLORS.muted) end
@@ -807,6 +860,7 @@ local function RenderSkills(canvas)
     local C = ADDON.Collector
     local bars = C.CollectSkillBars(true)
     TabAnalysis(canvas, "skills", "skills")
+    Pages.TabCompare(canvas, "skills")
     canvas:Section("bars", L("Action bars"), L("Hover a skill for details"))
     RenderBar(canvas, "front", L("FRONT BAR"), bars.front)
     RenderBar(canvas, "back", L("BACK BAR"), bars.back)
@@ -862,6 +916,7 @@ local function RenderChampion(canvas)
         body = L("%d / 12 slottable stars equipped. Hover a star for its points.", #champion.slotted),
     })
     TabAnalysis(canvas, "champion", "champion")
+    Pages.TabCompare(canvas, "champion")
     canvas:Section("slotted", L("Slotted stars"))
     local colW = (canvas.width - 24) / 3
     local maxHeight = 0
@@ -1906,6 +1961,112 @@ local function VersusTable(canvas, key, rows, labelFn, nameA, nameB, linkSets)
     canvas.y = canvas.y + y + 10
 end
 
+-- ---------------------------------------------------------------------------
+-- "Compare with another build" block shown on the Gear, Skills and Champion tabs
+-- ---------------------------------------------------------------------------
+local function CompareItems()
+    local items = {}
+    if Pages.vsLibrary then items[#items + 1] = { id = LIBRARY_ID, label = L("Library: %s", Pages.vsLibrary.name) } end
+    for _, build in ipairs(ADDON.Builds.List()) do items[#items + 1] = { id = build.name, label = build.name } end
+    return items
+end
+
+local TAB_COMPARE = {
+    gear = { title = "Gear", has = function(b) return #b.gear > 0 end },
+    skills = { title = "Skills", has = function(b) return #b.skillBars.front + #b.skillBars.back > 0 end },
+    champion = { title = "Champion", has = function(b) return #b.champion > 0 end },
+}
+
+function Pages.TabCompare(canvas, tab)
+    local Builds = ADDON.Builds
+    local spec = TAB_COMPARE[tab]
+    local items = CompareItems()
+    canvas:Section("tcHead" .. tab, L("Compare with another build"), L("Pick a library or saved build; only this tab is compared"))
+    if #items == 0 then
+        canvas:Text("tcNone" .. tab, L("Choose a build in the Library (\"Compare with me\") or save one on the Builds page. It then shows here next to your character, with an Apply button."),
+            T.FONTS.body, T.COLORS.muted)
+        local open = canvas:Get("tcLib" .. tab, function(p) return T.Button(p, "", 200, 34, "secondary") end)
+        T.ConfigureButton(open, L("Open Library"), "secondary", function() UI().ShowPage("library") end, true)
+        canvas:Place(open, 0, canvas.y)
+        canvas.y = canvas.y + 46
+        return
+    end
+    local function valid(id)
+        for _, item in ipairs(items) do if item.id == id then return true end end
+        return false
+    end
+    if not valid(Pages.compareId) then Pages.compareId = items[1].id end
+    Dropdown(canvas, "tcPick" .. tab, items, Pages.compareId, function(item) Pages.compareId = item.id; UI().Refresh() end)
+
+    local target = VersusBuild(Pages.compareId)
+    if not target then return end
+    local diff = Builds.Compare(Builds.Snapshot(L("Current character")), target)
+    local nameA, nameB = L("You"), target.name
+    local tables
+    if tab == "gear" then
+        tables = {
+            { key = "tcGear", rows = diff.gear, label = function(slot) return L(ADDON.Collector.SLOT_LABELS[slot] or slot) end },
+            { key = "tcSets", rows = diff.sets, label = function(name) return name end, link = true },
+        }
+    elseif tab == "skills" then
+        local slotLabel = function(slot) return ActionSlotLabel({ slot = tonumber(slot) }) end
+        tables = {
+            { key = "tcFront", title = L("Front bar"), rows = diff.front, label = slotLabel },
+            { key = "tcBack", title = L("Back bar"), rows = diff.back, label = slotLabel },
+        }
+    else
+        tables = { { key = "tcStars", rows = diff.champion, label = function(slot) return ActionSlotLabel({ type = "slotChampion", slot = tonumber(slot) }) end } }
+    end
+
+    local differences = 0
+    for _, spec2 in ipairs(tables) do
+        for _, row in ipairs(spec2.rows) do if not row.same then differences = differences + 1 end end
+    end
+    local summary
+    if not spec.has(target) then
+        summary = T.Hex("warn", L("\"%s\" has no %s data (the author did not publish any).", target.name, L(spec.title)))
+    elseif differences == 0 then
+        summary = T.Hex("ok", L("Your %s matches \"%s\".", L(spec.title), target.name))
+    else
+        summary = T.Hex("gold", L("%d differences with \"%s\"", differences, target.name))
+    end
+    canvas:Text("tcSummary" .. tab, summary, T.FONTS.body, T.COLORS.text)
+    canvas:Space(4)
+    for _, entry in ipairs(tables) do
+        if #entry.rows > 0 then
+            if entry.title then canvas:Text(entry.key .. "Title" .. tab, entry.title, T.FONTS.small, T.COLORS.gold) end
+            VersusTable(canvas, entry.key .. tab, entry.rows, entry.label, nameA, nameB, entry.link)
+        end
+    end
+
+    if tab == "gear" then
+        canvas:Text("tcGearNote", T.Hex("muted", L("An addon cannot swap gear. Click a set name to preview it, then equip the pieces yourself.")), T.FONTS.tiny, T.COLORS.muted)
+    else
+        local kind = tab == "skills" and "slotSkill" or "slotChampion"
+        local actions = {}
+        for _, action in ipairs(Builds.ToActions(target)) do
+            if action.type == kind then actions[#actions + 1] = action end
+        end
+        local applier = ADDON.Applier
+        local pending = #applier.Pending(applier.Plan(actions))
+        local apply = canvas:Get("tcApply" .. tab, function(p) return T.Button(p, "", 320, 38, "primary") end)
+        T.ConfigureButton(apply, L("Apply %d changes from this build", pending), "primary", function()
+            ConfirmApply(actions, false, L("Equip \"%s\"?", target.name))
+        end, pending > 0, pending == 0 and L("Nothing to apply: it is already in place, or the build has none.")
+            or L("Puts this build's skills or stars on your character. You confirm twice."))
+        canvas:Space(6)
+        canvas:Place(apply, 0, canvas.y)
+        canvas.y = canvas.y + 50
+    end
+    local full = canvas:Get("tcFull" .. tab, function(p) return T.Button(p, "", 240, 30, "ghost") end)
+    T.ConfigureButton(full, L("Open full comparison"), "ghost", function()
+        Pages.vsA, Pages.vsB = CURRENT_ID, Pages.compareId
+        UI().ShowPage("versus")
+    end, true)
+    canvas:Place(full, 0, canvas.y)
+    canvas.y = canvas.y + 42
+end
+
 local function RenderVersus(canvas)
     local Builds = ADDON.Builds
     local list = Builds.List()
@@ -1928,11 +2089,9 @@ local function RenderVersus(canvas)
     end
 
     canvas:Section("vsPickA", L("Build A"), L("The build you start from"))
-    ChipRow(canvas, "vsA", items, function(item) return item.id == Pages.vsA end,
-        function(item) Pages.vsA = item.id; UI().Refresh() end)
+    Dropdown(canvas, "vsA", items, Pages.vsA, function(item) Pages.vsA = item.id; UI().Refresh() end)
     canvas:Section("vsPickB", L("Build B"), L("The build you compare it with"))
-    ChipRow(canvas, "vsB", items, function(item) return item.id == Pages.vsB end,
-        function(item) Pages.vsB = item.id; UI().Refresh() end)
+    Dropdown(canvas, "vsB", items, Pages.vsB, function(item) Pages.vsB = item.id; UI().Refresh() end)
 
     local a, b = VersusBuild(Pages.vsA), VersusBuild(Pages.vsB)
     local diff = Builds.Compare(a, b)
@@ -2114,6 +2273,7 @@ local function LibraryCard(canvas, index, build, current)
     local compare, add = card.aibaButtons[1], card.aibaButtons[2]
     T.ConfigureButton(compare, L("Compare with me"), "primary", function()
         Pages.vsLibrary = build
+        Pages.compareId = LIBRARY_ID
         Pages.vsA = LIBRARY_ID
         Pages.vsB = CURRENT_ID
         UI().ShowPage("versus")

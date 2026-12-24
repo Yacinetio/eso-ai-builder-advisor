@@ -611,15 +611,40 @@ local GEAR_ORDER = {
     "mainHand", "offHand", "backupMain", "backupOff", "poison", "backupPoison",
 }
 
+-- Display text of a piece. Library builds name no exact items (only set, weight, trait and enchant), so the
+-- item name is left out and rows are compared on those fields.
 local function GearText(item)
     if not item then return nil end
-    local parts = { item.name }
+    local parts = {}
+    if item.set then parts[#parts + 1] = item.set end
     local weight = item.armorType or item.weaponType
     if weight then parts[#parts + 1] = weight end
-    if item.set then parts[#parts + 1] = item.set end
     if item.trait then parts[#parts + 1] = item.trait end
     if item.enchant then parts[#parts + 1] = item.enchant end
+    if #parts == 0 then return item.name end
     return table.concat(parts, " | ")
+end
+
+local function Norm(text)
+    if not text then return "" end
+    text = string.lower(text)
+    text = string.gsub(text, "^perfected ", "")
+    text = string.gsub(text, "^glyph of ", "")
+    text = string.gsub(text, " enchantment$", "")
+    return text
+end
+
+-- Equal after normalizing; "Magicka" matches "Maximum Magicka" (the game and eso-hub word enchants differently).
+local function Loose(a, b)
+    local x, y = Norm(a), Norm(b)
+    if x == "" or y == "" then return x == y end
+    return x == y or string.find(x, y, 1, true) ~= nil or string.find(y, x, 1, true) ~= nil
+end
+
+local function GearSame(a, b)
+    if not a or not b then return false end
+    return Loose(a.set, b.set) and Loose(a.armorType or a.weaponType, b.armorType or b.weaponType)
+        and Loose(a.trait, b.trait) and Loose(a.enchant, b.enchant)
 end
 
 local function ByKey(list, key)
@@ -632,8 +657,8 @@ end
 -- { label, a, b, same } and a/b are display text (nil when empty).
 function Builds.Compare(a, b)
     local result = { gear = {}, sets = {}, front = {}, back = {}, champion = {}, differences = 0 }
-    local function add(list, label, textA, textB)
-        local same = textA == textB
+    local function add(list, label, textA, textB, same)
+        if same == nil then same = textA == textB end
         if not same then result.differences = result.differences + 1 end
         list[#list + 1] = { label = label, a = textA, b = textB, same = same }
     end
@@ -647,7 +672,9 @@ function Builds.Compare(a, b)
         end
     end
     for _, slot in ipairs(slots) do
-        if gearA[slot] or gearB[slot] then add(result.gear, slot, GearText(gearA[slot]), GearText(gearB[slot])) end
+        if gearA[slot] or gearB[slot] then
+            add(result.gear, slot, GearText(gearA[slot]), GearText(gearB[slot]), GearSame(gearA[slot], gearB[slot]))
+        end
     end
 
     local setsA, setsB, names, seenSet = ByKey(a.sets, "name"), ByKey(b.sets, "name"), {}, {}

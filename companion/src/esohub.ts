@@ -116,13 +116,62 @@ function parseChampion(html: string): { slot: number; name: string }[] {
   const stars: { slot: number; name: string }[] = [];
   for (const m of html.matchAll(/<a href="https:\/\/eso-hub\.com\/en\/champion-points\/star\/[^"\/?#]+"[^>]*>([\s\S]*?)<\/a>/g)) {
     const block = m[1]!;
-    const tree = block.match(/champion_bar_(craft|combat|conditioning)_/)?.[1];
+    // The Craft tree's icons are named "world".
+    const icon = block.match(/champion_bar_(craft|world|combat|conditioning)_/)?.[1];
+    const tree = icon === "world" ? "craft" : icon;
     const name = block.match(/<div class="grow shrink font-medium">([^<]+)<\/div>/)?.[1];
     if (!tree || !name || used[tree]! >= 4) continue;
     stars.push({ slot: TREE_BASE[tree]! + used[tree]!, name: plain(name) });
     used[tree]!++;
   }
   return stars;
+}
+
+const ARMOR_SLOTS: Record<string, string> = {
+  head: "head", shoulders: "shoulders", chest: "chest", hands: "hands", belt: "waist", legs: "legs", feet: "feet", neck: "neck",
+};
+const SLOT_NAMES: Record<string, string> = {
+  head: "Head", shoulders: "Shoulders", chest: "Chest", hands: "Hands", waist: "Waist", legs: "Legs", feet: "Feet", neck: "Necklace",
+};
+
+/** Every worn piece of the "Armor Sets" section: slot, set, weight or weapon, trait and enchant (eso-hub names no exact items). */
+function parseGear(html: string): NonNullable<SharedBuild["gear"]> {
+  const gear: NonNullable<SharedBuild["gear"]> = [];
+  const groups = html.split(/<a href="https:\/\/eso-hub\.com\/en\/sets\/[^"]+"[^>]*class="text-xl font-bold[^"]*">/).slice(1);
+  let rings = 0;
+  for (const group of groups) {
+    const set = plain(group.slice(0, group.indexOf("</a>")));
+    for (const piece of group.split(/<div class="flex items-center gap-6 bg-white\/5/).slice(1)) {
+      const icon = piece.match(/characterwindow\/gearslot_(\w+)\.png"[^>]*>[\s\S]*?<\/picture>([\s\S]*?)<\/div>/);
+      if (!icon) continue;
+      const kind = icon[1]!;
+      const label = plain(icon[2]!);
+      const trait = piece.match(/\/traits\/(?:weapon|armor|jewelry)\/[^"]*"[^>]*>([\s\S]*?)<\/a>/)?.[1];
+      const enchant = piece.match(/\/enchanting-runes-and-glyphs\/glyph\/[^"]*"[^>]*>([\s\S]*?)<\/a>/)?.[1];
+      const item: NonNullable<SharedBuild["gear"]>[number] = { slot: "", name: "" };
+      if (kind === "mainhand") {
+        const bar = /Backbar/.test(piece) ? "backup" : "main";
+        const second = /\(Secondary\)/.test(label);
+        const weapon = label.replace(/\((?:Primary|Secondary)\)/, "").trim() || "Weapon";
+        item.slot = bar === "main" ? (second ? "offHand" : "mainHand") : second ? "backupOff" : "backupMain";
+        item.name = weapon;
+        item.weaponType = weapon;
+      } else if (kind === "ring") {
+        if (rings >= 2) continue;
+        item.slot = rings++ === 0 ? "ring1" : "ring2";
+        item.name = "Ring";
+      } else if (ARMOR_SLOTS[kind]) {
+        item.slot = ARMOR_SLOTS[kind]!;
+        item.name = kind === "neck" ? "Necklace" : `${label} ${SLOT_NAMES[item.slot]}`.trim();
+        if (kind !== "neck" && /^(Light|Medium|Heavy)$/.test(label)) item.armorType = label;
+      } else continue;
+      if (set) item.set = set;
+      if (trait) item.trait = plain(trait);
+      if (enchant) item.enchant = plain(enchant);
+      if (!gear.some((g) => g.slot === item.slot)) gear.push(item);
+    }
+  }
+  return gear;
 }
 
 function parseAttributes(html: string): SharedBuild["attributes"] {
@@ -145,7 +194,9 @@ export function parseEsoHubBuild(html: string, entry: EsoHubEntry): SharedBuild 
   const backBar = back >= 0 ? parseBar(skills.slice(back)) : [];
   if (front.length + backBar.length === 0) return null;
 
-  const sets = parseSets(section(html, />\s*Armor Sets\s*</, [/>\s*Skills\s*</, />\s*Front Bar\s*</]));
+  const armorHtml = section(html, />\s*Armor Sets\s*</, [/>\s*Skills\s*</, />\s*Front Bar\s*</]);
+  const sets = parseSets(armorHtml);
+  const gear = parseGear(armorHtml);
   // Only the build's slotted stars carry a champion_bar_* icon, so the whole page can be scanned
   // (the "Champion Points" heading also appears in the site menu).
   const champion = parseChampion(html);
@@ -164,7 +215,7 @@ export function parseEsoHubBuild(html: string, entry: EsoHubEntry): SharedBuild 
     notes: description ? decodeEntities(description).trim() : undefined,
     likes: entry.likes,
     tags,
-    gear: [],
+    gear,
     sets,
     skillBars: { front, back: backBar },
     champion,

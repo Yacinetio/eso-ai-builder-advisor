@@ -325,6 +325,46 @@ test("set names preview like linked items in the Library, Build Compare, Gear ta
   assert.equal(last("tooltips"), "|H1:item:3062:370:50|h|h");
 });
 
+test("the Gear, Skills and Champion tabs compare with the picked build and can apply it", () => {
+  const vm = newVm();
+  const build = sample("Tab Blade", "Dragonknight", {
+    gear: [
+      { slot: "head", name: "Heavy Head", set: "Pillar of Nirn", armorType: "Heavy", trait: "Divines", enchant: "Glyph of Magicka" },
+      { slot: "ring1", name: "Ring", set: "Kinras's Wrath", trait: "Bloodthirsty" },
+    ],
+    skillBars: { front: [{ slot: 3, name: "Molten Whip" }], back: [{ slot: 3, name: "Ash Cloud" }] },
+    champion: [{ slot: 5, name: "Exploiter" }, { slot: 6, name: "Hardy" }],
+  });
+  publish(vm, [build]);
+
+  let text = vm.open("champion");
+  assert.match(text, /compare with another build/i);
+  assert.match(text, /Choose a build in the Library/, "nothing to compare yet");
+
+  vm.open("library");
+  vm.click("Compare with me");
+
+  text = vm.open("champion");
+  assert.match(text, /Library: /);
+  assert.match(text, /Exploiter/);
+  assert.match(text, /Apply \d+ changes from this build/);
+  vm.click("Open full comparison");
+  assert.match(vm.open("versus"), /Build A/);
+  vm.run("AIBuildAdvisor.Pages.openDropdown = 'vsB'");
+  assert.match(vm.open("versus"), /Current character[\s\S]*Library: Tab Blade[\s\S]*Library: Tab Blade/, "the open list shows every choice");
+  vm.run("AIBuildAdvisor.Pages.openDropdown = nil");
+
+  text = vm.open("skills");
+  assert.match(text, /Molten Whip/);
+  assert.match(text, /Front bar/);
+  assert.match(text, /Apply \d+ changes from this build/);
+
+  text = vm.open("gear");
+  assert.match(text, /Pillar of Nirn \| Heavy \| Divines/, "library gear shows set, weight and trait");
+  assert.match(text, /An addon cannot swap gear/);
+  assert.doesNotMatch(text, /Apply \d+ changes from this build/);
+});
+
 test("the library cannot push more builds than the saved list holds", () => {
   const vm = newVm();
   publish(vm, [sample("Lib")]);

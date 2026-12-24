@@ -59,6 +59,29 @@ test("the eso-hub class list is read from the search component", () => {
   assert.deepEqual(parseEsoHubList('<dynamic-search-new initial-data="[oops">'), []);
 });
 
+test("worn gear and Craft-tree stars are read from a build page", () => {
+  const piece = (slot: string, label: string, bar: string, trait: string, enchant: string) =>
+    `<div class="flex items-center gap-6 bg-white/5 rounded px-4 py-2 text-sm"><a href="x" class="relative"><picture><img src="/a.png"></picture>${bar ? `<div>${bar}</div>` : ""}</a>` +
+    `<div class="grow shrink"><div class="flex items-center gap-2 font-medium"><picture><source srcset="/storage/icons/gameuiart/characterwindow/gearslot_${slot}.webp"><img src="/storage/icons/gameuiart/characterwindow/gearslot_${slot}.png" alt="Icon icon"></picture> ${label}</div>` +
+    `<a href="https://eso-hub.com/en/traits/armor/${trait.toLowerCase()}" class="flex"><div><picture><img src="/t.png"></picture></div> ${trait} </a>` +
+    `<a href="https://eso-hub.com/en/enchanting-runes-and-glyphs/glyph/glyph-of-x" class="flex"><picture><img src="/e.png"></picture> ${enchant} </a></div></div>`;
+  const page = `<html><body><h2> Armor Sets </h2>
+${set("Order's Wrath", [])}${piece("mainhand", 'Dagger <span class="x">&nbsp;(Secondary)</span>', "Backbar", "Charged", "Poison")}${piece("ring", "Ring", "", "Bloodthirsty", "Increase Magical Harm")}
+${set("Tide-Born Wildstalker", [])}${piece("belt", "Medium", "", "Divines", "Magicka")}${piece("ring", "Ring", "", "Bloodthirsty", "Increase Magical Harm")}${piece("neck", "Necklace", "", "Bloodthirsty", "Increase Magical Harm")}
+<h3>Front Bar</h3><ul>${skill("1", "Arctic Blast")}</ul>
+<h2> Champion Points </h2>${star("world", "Steed's Blessing")}${star("combat", "Biting Aura")}
+</body></html>`;
+  const build = parseEsoHubBuild(page, parseEsoHubList(listPage([entryA]))[0]!)!;
+  assert.deepEqual(build.gear, [
+    { slot: "backupOff", name: "Dagger", set: "Order's Wrath", trait: "Charged", enchant: "Poison", weaponType: "Dagger" },
+    { slot: "ring1", name: "Ring", set: "Order's Wrath", trait: "Bloodthirsty", enchant: "Increase Magical Harm" },
+    { slot: "waist", name: "Medium Waist", set: "Tide-Born Wildstalker", trait: "Divines", enchant: "Magicka", armorType: "Medium" },
+    { slot: "ring2", name: "Ring", set: "Tide-Born Wildstalker", trait: "Bloodthirsty", enchant: "Increase Magical Harm" },
+    { slot: "neck", name: "Necklace", set: "Tide-Born Wildstalker", trait: "Bloodthirsty", enchant: "Increase Magical Harm" },
+  ]);
+  assert.deepEqual(build.champion, [{ slot: 1, name: "Steed's Blessing" }, { slot: 5, name: "Biting Aura" }], "the Craft tree's icon is named world");
+});
+
 test("an eso-hub build page becomes a library build with credit and a link", () => {
   const entry: EsoHubEntry = parseEsoHubList(listPage([entryA]))[0]!;
   const build = parseEsoHubBuild(buildPage, entry)!;
