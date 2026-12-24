@@ -32,23 +32,50 @@ local function Data()
 end
 Harvest.Data = Data
 
-function Harvest.ItemName(itemId)
+-- Full-length item link, which the client always accepts.
+local function FullLink(itemId)
+    return "|H1:item:" .. itemId .. ":0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0|h|h"
+end
+
+local function Clean(text)
+    if type(text) ~= "string" or text == "" then return nil end
+    text = zo_strformat("<<1>>", text)
+    return text ~= "" and text or nil
+end
+
+-- The loot event's own link is tried first, then a generated one.
+function Harvest.ItemName(itemId, eventLink)
     local data = Data()
     if data.names[itemId] then return data.names[itemId] end
-    local ok, name = pcall(GetItemLinkName, "|H1:item:" .. itemId .. ":0:0|h|h")
-    if ok and type(name) == "string" and name ~= "" then
-        name = zo_strformat("<<1>>", name)
-        data.names[itemId] = name
-        return name
+    for _, link in ipairs({ eventLink or "", FullLink(itemId), "|H1:item:" .. itemId .. ":0:0|h|h" }) do
+        if link ~= "" then
+            local ok, name = pcall(GetItemLinkName, link)
+            name = ok and Clean(name)
+            if name then
+                data.names[itemId] = name
+                return name
+            end
+        end
     end
     return "Reagent " .. itemId
+end
+
+local function ZoneName(mapId)
+    for _, fname in ipairs({ "GetMapName", "GetPlayerLocationName", "GetPlayerActiveZoneName" }) do
+        local getter = rawget(_G, fname)
+        if type(getter) == "function" then
+            local ok, name = pcall(getter)
+            name = ok and Clean(name)
+            if name then return name end
+        end
+    end
+    return "Map " .. mapId
 end
 
 local function CurrentMap()
     local okId, mapId = pcall(GetCurrentMapId)
     if not okId or type(mapId) ~= "number" or mapId <= 0 then return nil end
-    local okName, name = pcall(GetMapName)
-    name = okName and type(name) == "string" and name ~= "" and zo_strformat("<<1>>", name) or ("Map " .. mapId)
+    local name = ZoneName(mapId)
     local okPos, x, y, _, shown = pcall(GetMapPlayerPosition, "player")
     if not okPos or type(x) ~= "number" or type(y) ~= "number" or shown == false or (x == 0 and y == 0) then
         x, y = nil, nil
@@ -65,7 +92,7 @@ local function CellKey(x, y)
 end
 
 -- Stores one pickup. x and y are normalized map coordinates and may be nil.
-function Harvest.Record(itemId, quantity, mapId, mapName, x, y)
+function Harvest.Record(itemId, quantity, mapId, mapName, x, y, itemLink)
     if not Harvest.REAGENTS[itemId] or not mapId then return false end
     quantity = math.max(1, math.min(10, math.floor(tonumber(quantity) or 1)))
     local data = Data()
@@ -74,7 +101,8 @@ function Harvest.Record(itemId, quantity, mapId, mapName, x, y)
         zone = { name = mapName, total = 0, items = {}, cells = {}, cellCount = 0 }
         data.zones[mapId] = zone
     end
-    zone.name = mapName or zone.name
+    -- Replace a placeholder name saved earlier ("Map 123") once a real one is known.
+    if mapName and not (mapName:match("^Map %d+$") and zone.name) then zone.name = mapName end
     zone.total = zone.total + quantity
     zone.items[itemId] = (zone.items[itemId] or 0) + quantity
     if x and y then
@@ -87,7 +115,7 @@ function Harvest.Record(itemId, quantity, mapId, mapName, x, y)
         end
         if cell then cell[itemId] = (cell[itemId] or 0) + quantity end
     end
-    Harvest.ItemName(itemId) -- remember the name
+    Harvest.ItemName(itemId, itemLink) -- remember the name
     return true
 end
 
@@ -247,10 +275,10 @@ end
 -- Events
 -- ---------------------------------------------------------------------------
 -- EVENT_LOOT_RECEIVED: receivedBy, itemName, quantity, soundCategory, lootType, self, isPickpocketLoot, questItemIcon, itemId
-local function OnLootReceived(_, _, _, quantity, _, _, isSelf, isPickpocket, _, itemId)
+local function OnLootReceived(_, _, itemLink, quantity, _, _, isSelf, isPickpocket, _, itemId)
     if not isSelf or isPickpocket or not Harvest.REAGENTS[itemId] then return end
     local mapId, name, x, y = CurrentMap()
-    if Harvest.Record(itemId, quantity, mapId, name, x, y) then
+    if Harvest.Record(itemId, quantity, mapId, name, x, y, itemLink) then
         Harvest.RefreshPins()
         local UI = ADDON.UI
         if UI and UI.window and UI.IsOpen() and UI.currentPage == "reagents" then UI.Refresh() end
