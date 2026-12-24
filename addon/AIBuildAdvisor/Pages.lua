@@ -2579,6 +2579,20 @@ local function RenderReagents(canvas)
             UI().Refresh()
         end)
 
+        local places = H.TopSpots(selected, 5)
+        canvas:Section("rgGo", L("Where to go"), L("Click a place to open it on the world map with a waypoint"))
+        for index, place in ipairs(places) do
+            local row = ShareRow(canvas, "rgGo" .. index, true)
+            row.aibaName:SetText(string.format("%s   x %d  y %d", place.zone, math.floor(place.x * 100), math.floor(place.y * 100)))
+            T.SetProgress(row.aibaBar, place.share, place.reliable and T.COLORS.ok or T.COLORS.warn,
+                L("%s of plants here  (%d picked)", Percent(place.share), place.count))
+            row.aibaOnClick = function()
+                UI().Close()
+                if not H.ShowOnMap(place.mapId, place.x, place.y) then ADDON.Print(L("Could not open the world map.")) end
+            end
+            T.SetSelected(row, false)
+        end
+
         local zones = H.Zones(selected)
         canvas:Section("rgZones", L("Best zones"),
             L("Share of the plants picked there that were %s (needs %d plants to be ranked)", H.ItemName(selected), H.MIN_SAMPLE))

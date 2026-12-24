@@ -122,6 +122,30 @@ test("the world map layer shows pins of the chosen reagent for the current map",
   assert.equal(none, "0");
 });
 
+test("Where to go ranks the best spots over all zones and opens the map on click", () => {
+  const vm = freshGame();
+  for (let i = 0; i < 4; i++) harvest(vm, 30157, 0.421, 0.173, 1, "Summerset^n");
+  harvest(vm, 30160, 0.6, 0.6, 1, "Summerset^n");
+  for (let i = 0; i < 6; i++) harvest(vm, 30157, 0.81, 0.32, 2, "Auridon^n");
+
+  const top = vm.json<Array<Record<string, unknown>>>("AIBuildAdvisor.Harvest.TopSpots(30157, 5)");
+  assert.equal(top.length, 2);
+  assert.equal(top[0]!.zone, "Auridon");
+  assert.equal(top[0]!.count, 6);
+  assert.equal(top[0]!.share, 1);
+  assert.equal(top[1]!.zone, "Summerset");
+  assert.equal(top[1]!.share, 0.8);
+
+  const page = vm.open("reagents");
+  assert.match(page, /WHERE TO GO/i);
+  assert.match(page, /Auridon\s+x 81\s+y 32\s+100% of plants here\s+\(6 picked\)/);
+
+  vm.click("Auridon   x 81  y 32");
+  assert.equal(vm.eval("__log.map.id"), "2");
+  assert.equal(vm.eval("__log.map.ping.x"), "0.815");
+  assert.equal(vm.eval("tostring(AIBuildAdvisor.UI.IsOpen())"), "false", "our window closes so the map is visible");
+});
+
 test("recorded harvests survive in the saved variables", () => {
   const vm = freshGame();
   harvest(vm, 30157, 0.421, 0.173);

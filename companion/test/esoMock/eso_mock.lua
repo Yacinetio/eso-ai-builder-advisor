@@ -557,7 +557,15 @@ function GetCurrentMapId() return __map.id end
 function GetMapName() return __map.name end
 function GetMapPlayerPosition(unit) assert(unit == "player"); return __map.x, __map.y, 0, true end
 __log.pins = { types = {}, refreshes = 0 }
+ZO_Scene:New("worldMap", SCENE_MANAGER)
 ZO_MAP_TOOLTIP_MODE = { INFORMATION = 1 }
+MAP_PIN_TYPE_PLAYER_WAYPOINT, MAP_TYPE_LOCATION_CENTERED = 1, 2
+__log.map = {}
+function ZO_WorldMap_SetMapById(mapId) assert(type(mapId) == "number"); __log.map.id = mapId end
+function PingMap(pinType, mapType, x, y)
+    assert(type(x) == "number" and type(y) == "number", "ping needs coordinates")
+    __log.map.ping = { x = x, y = y }
+end
 function ZO_WorldMap_AddCustomPin(pinType, addCallback, resizeCallback, layout, tooltip)
     assert(type(pinType) == "string" and type(addCallback) == "function", "bad custom pin")
     assert(type(layout.texture) == "string" and type(tooltip.creator) == "function", "bad pin layout")

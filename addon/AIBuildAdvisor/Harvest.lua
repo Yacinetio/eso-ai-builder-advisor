@@ -211,6 +211,43 @@ function Harvest.Spots(mapId, itemId, limit)
     return list
 end
 
+-- Best places to go for a reagent across every zone: the spots with the most pickups,
+-- each with the reagent's share of all plants picked in that zone.
+function Harvest.TopSpots(itemId, limit)
+    local list = {}
+    for mapId, zone in pairs(Data().zones) do
+        local share = (zone.items[itemId] or 0) / math.max(1, zone.total)
+        for _, spot in ipairs(Harvest.Spots(mapId, itemId)) do
+            list[#list + 1] = {
+                mapId = mapId, zone = zone.name, x = spot.x, y = spot.y, count = spot.count,
+                share = share, zoneTotal = zone.total, reliable = zone.total >= Harvest.MIN_SAMPLE,
+            }
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.reliable ~= b.reliable then return a.reliable end
+        if a.count ~= b.count then return a.count > b.count end
+        if a.share ~= b.share then return a.share > b.share end
+        if a.mapId ~= b.mapId then return a.mapId < b.mapId end
+        return a.x < b.x or (a.x == b.x and a.y < b.y)
+    end)
+    if limit then
+        while #list > limit do list[#list] = nil end
+    end
+    return list
+end
+
+-- Opens the world map on the zone and drops a waypoint on the spot. Returns false if the client refused.
+function Harvest.ShowOnMap(mapId, x, y)
+    local ok = pcall(function()
+        SCENE_MANAGER:Show("worldMap")
+        ZO_WorldMap_SetMapById(mapId)
+    end)
+    if not ok then return false end
+    pcall(PingMap, MAP_PIN_TYPE_PLAYER_WAYPOINT, MAP_TYPE_LOCATION_CENTERED, x, y)
+    return true
+end
+
 function Harvest.Reset()
     local data = Data()
     data.zones = {}
