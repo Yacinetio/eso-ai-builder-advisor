@@ -18,6 +18,9 @@ function methods:SetAnchor(...)
 end
 function methods:GetLeft() return 10 end
 function methods:GetTop() return 20 end
+function methods:GetBottom() return 120 end
+local mouseY = 70
+function GetUIMousePosition() return 0, mouseY end
 local meta = { __index = function(_, key) return methods[key] or function() end end }
 local function makeControl(name)
     local c = setmetatable({ handlers = {}, hidden = false }, meta)
@@ -38,10 +41,14 @@ CT_BACKDROP, CT_LABEL, CT_CONTROL, CT_TEXTURE, DT_HIGH, DL_OVERLAY = 4, 5, 6, 11
 TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT = 0, 1, 2
 MOUSE_BUTTON_INDEX_LEFT = 1
 EVENT_ADD_ON_LOADED, EVENT_LOOT_RECEIVED, LOOT_TYPE_ITEM, CHAT_CHANNEL_WHISPER = 1, 2, 3, 4
-EVENT_MANAGER = { events = {} }
+EVENT_MANAGER = { events = {}, updates = {} }
 function EVENT_MANAGER:RegisterForEvent(_, event, callback) self.events[event] = callback end
 function EVENT_MANAGER:UnregisterForEvent() end
-function EVENT_MANAGER:RegisterForUpdate(_, _, callback) self.update = callback end
+function EVENT_MANAGER:RegisterForUpdate(name, _, callback)
+    self.updates[name] = callback
+    if name:find("Timer", 1, true) then self.update = callback end
+end
+function EVENT_MANAGER:UnregisterForUpdate(name) self.updates[name] = nil end
 ZO_SavedVars = {}
 function ZO_SavedVars:NewAccountWide(_, _, _, defaults) return defaults end
 SLASH_COMMANDS = {}
@@ -140,6 +147,27 @@ assert(controls.SessionLootRow1.hidden == false and text("Looter1") == "@friend"
 assert(controls.SessionLootEmptyTitle.hidden, "empty state hidden with loot")
 assert(controls.SessionLootLauncherDot.color[2] > 0.8, "launcher dot is green while recording")
 
+-- Sorting by clicking the column titles (default: newest first)
+assert(text("Name1") == "Unpriced" and caption("Sorttime") == "WHEN  v")
+click("Sortvalue")
+assert(text("Name1") == "Wax" and text("Value1") == "302g" and text("Value3") == "--", "value descending")
+assert(caption("Sortvalue") == "VALUE  v")
+click("Sortvalue")
+assert(text("Value1") == "--" and caption("Sortvalue") == "VALUE  ^", "value ascending")
+click("Sortname")
+assert(text("Name1") == "Unpriced" and caption("Sortname") == "ITEM  ^", "names start ascending")
+click("Sortname")
+assert(text("Name1") == "Wax", "names descending")
+click("Sortowner")
+assert(text("Looter1") == "@friend" and caption("Sortowner") == "LOOTER  ^")
+click("Sortquantity")
+assert(text("Qty1") == "x4", "quantity descending")
+click("Sorttime")
+assert(text("Name1") == "Unpriced" and caption("Sorttime") == "WHEN  v", "back to newest first")
+click("Sorttime")
+assert(text("Name1") == "Wax" and text("Looter1") == "@me", "oldest first")
+click("Sorttime")
+
 -- Whisper, hide, filters
 click("Whisper2")
 assert(whispers[1].target == "@friend" and whispers[1].channel == CHAT_CHANNEL_WHISPER)
@@ -176,14 +204,56 @@ assert(caption("Quality") == "Quality: White+")
 controls.SessionLootTip1.handlers.OnMouseEnter(controls.SessionLootTip1)
 assert(#tooltips == 1 and tooltips[1] == ItemTooltip, "item tooltip")
 
--- Reset
+-- Reset saves the session in the history
 click("Reset")
 assert(#app.sv.entries == 3, "reset asks for confirmation")
 assert(caption("Reset") == "Click again to reset")
+local savedEntries = app.sv.entries
 click("Reset")
 assert(#app.sv.entries == 0 and not app.sv.recording, "reset clears and pauses")
 assert(text("Timer") == "00:00:00", "reset clears timer")
 assert(controls.SessionLootLauncherDot.color[1] > 0.8, "launcher dot is amber while paused")
+assert(#app.sv.history == 1 and app.sv.history[1].entries == savedEntries, "reset saves the run")
+assert(app.sv.history[1].drops == 3 and app.sv.history[1].items == 9 and app.sv.history[1].total == 502.5)
+app.minPrice, app.quality = 0, 0
+app:ResetSession()
+assert(#app.sv.history == 1, "an empty session is not saved")
+
+-- History page
+click("HistoryToggle")
+assert(app.view == "history" and not controls.SessionLootHistoryView.hidden and controls.SessionLootMain.hidden)
+assert(caption("HistoryToggle") == "Back")
+assert(not controls.SessionLootHistoryRow1.hidden and controls.SessionLootHistoryRow2.hidden)
+assert(text("HistoryDuration1") == "01:01:02" and text("HistoryDrops1") == "3" and text("HistoryItems1") == "9")
+assert(text("HistoryValue1") == "503g" and controls.SessionLootHistoryEmpty.hidden)
+click("HistoryView1")
+assert(app.view == "loot" and app.viewing == app.sv.history[1], "view a saved run")
+assert(text("CardValueAll") == "503g" and text("Name1") == "Unpriced", "saved run is shown in the table")
+assert(controls.SessionLootRecord.enabled == false and controls.SessionLootReset.enabled == false, "read only")
+assert(text("TTCStatus"):find("read only", 1, true) and not controls.SessionLootLive.hidden)
+click("Record")
+assert(not app.sv.recording, "cannot record while viewing")
+click("Live")
+assert(app.viewing == nil and text("CardValueAll") == "0g" and controls.SessionLootLive.hidden)
+for i = 1, 2 do
+    app:SetRecording(true)
+    loot("Me", item, i, LOOT_TYPE_ITEM, true)
+    app:ResetSession()
+end
+assert(#app.sv.history == 3 and app.sv.history[1].items == 2, "newest run first")
+click("HistoryToggle")
+click("HistoryDelete1")
+assert(#app.sv.history == 2 and app.sv.history[1].items == 1, "delete one run")
+assert(not controls.SessionLootHistoryRow2.hidden and controls.SessionLootHistoryRow3.hidden)
+click("ClearHistory")
+assert(#app.sv.history == 2 and caption("ClearHistory") == "Click again to clear all", "clear asks to confirm")
+click("ClearHistory")
+assert(#app.sv.history == 0 and not controls.SessionLootHistoryEmpty.hidden, "clear history")
+click("HistoryToggle")
+assert(app.view == "loot")
+local runs = {}
+for i = 1, 30 do SessionLootModel.Archive(runs, { id = i }, 25) end
+assert(#runs == 25 and runs[1].id == 30 and runs[25].id == 6, "history is capped")
 
 -- TTC problems
 click("Record")
@@ -195,16 +265,37 @@ TamrielTradeCentrePrice = { GetPriceInfo = function() error("price database fail
 app:Refresh()
 assert(messages[#messages]:find("TTC price lookup failed", 1, true), "TTC errors are surfaced")
 
--- Paging
+-- Scrolling (no pages)
 app.minPrice, app.quality = 0, 0
-for _ = 1, 10 do loot("Friend", item, 1, LOOT_TYPE_ITEM, false) end
+for _ = 1, 20 do loot("Friend", item, 1, LOOT_TYPE_ITEM, false) end
 app:Refresh()
-assert(text("FilterSummary"):find("Page 1 / 2", 1, true), text("FilterSummary"))
-assert(controls.SessionLootPrev.enabled == false and controls.SessionLootNext.enabled, "paging buttons follow the page")
-click("Next")
-assert(text("FilterSummary"):find("Page 2 / 2", 1, true))
-click("Prev")
-assert(text("FilterSummary"):find("Page 1 / 2", 1, true))
+assert(text("FilterSummary") == "Showing 1 - 14 of 21 drops", text("FilterSummary"))
+assert(not controls.SessionLootScrollThumb.hidden and not controls.SessionLootRow14.hidden)
+controls.SessionLootTip1.handlers.OnMouseWheel(nil, -1)
+assert(text("FilterSummary") == "Showing 4 - 17 of 21 drops", "wheel scrolls three rows")
+controls.SessionLootTip1.handlers.OnMouseWheel(nil, 1)
+assert(text("FilterSummary") == "Showing 1 - 14 of 21 drops", "wheel scrolls back")
+controls.SessionLootTip1.handlers.OnMouseWheel(nil, 1)
+assert(app.scroll == 0, "cannot scroll above the top")
+for _ = 1, 10 do controls.SessionLootWindow.handlers.OnMouseWheel(nil, -1) end
+assert(text("FilterSummary") == "Showing 8 - 21 of 21 drops" and app.scroll == 7, "cannot scroll past the end")
+mouseY = 20
+controls.SessionLootScrollHit.handlers.OnMouseDown(nil, MOUSE_BUTTON_INDEX_LEFT)
+assert(app.scroll == 0, "bar click jumps to the top")
+mouseY = 120
+EVENT_MANAGER.updates["SessionLootScrollDrag"]()
+assert(app.scroll == 7, "dragging the bar scrolls")
+controls.SessionLootScrollHit.handlers.OnMouseUp()
+assert(EVENT_MANAGER.updates["SessionLootScrollDrag"] == nil, "drag ends on mouse up")
+app.scroll = 5
+controls.SessionLootSearch.text = "wax"
+controls.SessionLootSearch.handlers.OnTextChanged(controls.SessionLootSearch)
+assert(app.scroll == 0, "searching goes back to the top")
+controls.SessionLootSearch.text = "nothing like this"
+controls.SessionLootSearch.handlers.OnTextChanged(controls.SessionLootSearch)
+assert(controls.SessionLootScrollThumb.hidden and text("FilterSummary") == "No drops shown", "no bar when it all fits")
+controls.SessionLootSearch.text = ""
+controls.SessionLootSearch.handlers.OnTextChanged(controls.SessionLootSearch)
 
 -- Settings page
 click("SettingsToggle")

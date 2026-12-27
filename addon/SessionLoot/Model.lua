@@ -40,6 +40,43 @@ function M.Summarize(entries, getPrice, prices)
     return total, count, unpriced, prices
 end
 
+-- Entries arrive newest first (as returned by Filter). Ties keep that order.
+function M.Sort(entries, key, desc, prices)
+    local list = {}
+    for i, entry in ipairs(entries) do list[i] = entry end
+    if key == nil or key == "time" then
+        if not desc then
+            for i = 1, math.floor(#list / 2) do list[i], list[#list - i + 1] = list[#list - i + 1], list[i] end
+        end
+        return list
+    end
+    local index = {}
+    for i, entry in ipairs(list) do index[entry] = i end
+    local function value(entry)
+        if key == "name" then return string.lower(entry.name or "") end
+        if key == "owner" then return string.lower(entry.owner or "") end
+        if key == "quantity" then return entry.quantity end
+        local price = prices[entry.link] or -1
+        if key == "unit" or price < 0 then return price end
+        return price * entry.quantity
+    end
+    table.sort(list, function(a, b)
+        local va, vb = value(a), value(b)
+        if va ~= vb then
+            if desc then return va > vb end
+            return va < vb
+        end
+        return index[a] < index[b]
+    end)
+    return list
+end
+
+-- Newest run first; the oldest runs fall off once the limit is reached.
+function M.Archive(history, run, limit)
+    table.insert(history, 1, run)
+    while #history > limit do table.remove(history) end
+end
+
 function M.Filter(entries, options, prices)
     local filtered = {}
     local query = string.lower(options.query or "")

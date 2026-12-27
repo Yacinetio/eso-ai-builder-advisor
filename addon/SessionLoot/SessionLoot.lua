@@ -2,15 +2,21 @@ local NAME = "SessionLoot"
 local M = SessionLootModel
 local unpack = table.unpack or unpack
 
-local ROWS = 8
-local WIDTH, HEIGHT, PAD = 920, 672, 24
+local ROWS = 14
+local WIDTH, HEIGHT, PAD = 1160, 800, 24
 local CONTENT_W = WIDTH - PAD * 2
+local TABLE_W = CONTENT_W - 22
 local HEADER_H = 64
-local ROW_H = 38
+local ROW_H = 30
+local HIST_ROWS, HIST_ROW_H = 11, 42
+local HISTORY_LIMIT = 25
 local ICON = "/esoui/art/mainmenu/menubar_inventory_up.dds"
-local VERSION = "0.2.0"
+local VERSION = "0.3.0"
 
-local app = { page = 1, query = "", owner = "all", quality = 0, minPrice = 0, hidden = {}, view = "loot" }
+local app = {
+    scroll = 0, histScroll = 0, sortKey = "time", sortDesc = true,
+    query = "", owner = "all", quality = 0, minPrice = 0, hidden = {}, view = "loot",
+}
 SessionLoot = app
 
 -- ---------------------------------------------------------------------------
@@ -120,6 +126,49 @@ local function button(parent, name, x, y, w, h, caption, style, onClick)
     return b
 end
 
+-- A vertical scroll bar: the thumb can be dragged, onSet receives a 0..1 position.
+local function scrollbar(parent, name, x, y, h, onSet)
+    local bar = { h = h, ratio = 1 }
+    bar.track = rect(parent, name .. "Track", x, y, 12, h, C.card, C.edge)
+    bar.thumb = rect(bar.track, name .. "Thumb", 1, 1, 10, 40, C.accentDark, C.accent)
+    bar.thumb:SetHidden(true)
+    local hit = hitArea(bar.track, name)
+    local updateName = NAME .. name .. "Drag"
+    local function follow()
+        if IsMouseButtonPressed and not IsMouseButtonPressed(MOUSE_BUTTON_INDEX_LEFT) then
+            EVENT_MANAGER:UnregisterForUpdate(updateName)
+            return
+        end
+        local _, mouseY = GetUIMousePosition()
+        local top = bar.track:GetTop()
+        local span = bar.track:GetBottom() - top
+        if span <= 0 then return end
+        local frac = ((mouseY - top) / span - bar.ratio / 2) / (1 - bar.ratio)
+        onSet(math.max(0, math.min(1, frac)))
+    end
+    hit:SetHandler("OnMouseDown", function(_, mouseButton)
+        if mouseButton ~= MOUSE_BUTTON_INDEX_LEFT or bar.ratio >= 1 then return end
+        follow()
+        EVENT_MANAGER:RegisterForUpdate(updateName, 30, follow)
+    end)
+    hit:SetHandler("OnMouseUp", function() EVENT_MANAGER:UnregisterForUpdate(updateName) end)
+    bar.hit = hit
+
+    function bar:Update(total, visible, offset)
+        local scrollable = total > visible
+        self.ratio = scrollable and math.max(visible / total, 24 / self.h) or 1
+        self.thumb:SetHidden(not scrollable)
+        if scrollable then
+            local thumbH = math.floor(self.ratio * self.h) - 2
+            self.thumb:SetDimensions(10, thumbH)
+            self.thumb:ClearAnchors()
+            self.thumb:SetAnchor(TOPLEFT, self.track, TOPLEFT, 1,
+                1 + math.floor((self.h - 2 - thumbH) * offset / (total - visible)))
+        end
+    end
+    return bar
+end
+
 -- Game tooltips would otherwise draw behind the window.
 local function raiseTooltips()
     for _, tooltip in ipairs({ ItemTooltip, InformationTooltip }) do
@@ -161,6 +210,13 @@ local function money(total, unpriced)
     if total == 0 and unpriced > 0 then return "--" end
     return gold(total)
 end
+
+local function formatTime(timestamp, pattern)
+    if not timestamp then return "--" end
+    local ok, text = pcall(os.date, pattern, timestamp)
+    return ok and text or "--"
+end
+local function formatDate(timestamp) return formatTime(timestamp, "%Y-%m-%d  %H:%M") end
 
 local function plural(count, word) return count .. " " .. word .. (count == 1 and "" or "s") end
 
@@ -215,15 +271,63 @@ function app:SetRecording(on)
     self:Refresh()
 end
 
+function app:Entries()
+    return self.viewing and self.viewing.entries or self.sv.entries
+end
+
+-- Saves the running session into the history (newest first).
+function app:SaveRun()
+    local sv = self.sv
+    local total, count, unpriced = M.Summarize(sv.entries, priceProvider)
+    local now = GetTimeStamp()
+    M.Archive(sv.history, {
+        endedAt = now, elapsed = M.Elapsed(sv.elapsedSeconds, sv.recording and sv.startedAt, now),
+        drops = #sv.entries, items = count, total = total, unpriced = unpriced, entries = sv.entries,
+    }, HISTORY_LIMIT)
+end
+
 function app:ResetSession()
+    local saved = #self.sv.entries > 0
+    if saved then self:SaveRun() end
     self.sv.entries = {}
     self.sv.recording = false
     self.sv.elapsedSeconds = 0
     self.sv.startedAt = nil
-    self.hidden, self.owner, self.page = {}, "all", 1
+    self.hidden, self.owner, self.scroll = {}, "all", 0
     self.confirmReset = false
-    say("Session reset and paused. Press Start to record a new one.")
+    say(saved and "Session saved to History, then reset and paused. Press Start to record a new one."
+        or "Session reset and paused. Press Start to record a new one.")
     self:Refresh()
+end
+
+function app:ViewRun(run)
+    self.viewing = run
+    self.hidden, self.owner, self.scroll = {}, "all", 0
+    self:ShowView("loot")
+end
+
+function app:LeaveRun()
+    self.viewing = nil
+    self.hidden, self.owner, self.scroll = {}, "all", 0
+    self:Refresh()
+end
+
+function app:DeleteRun(run)
+    for i, saved in ipairs(self.sv.history) do
+        if saved == run then
+            table.remove(self.sv.history, i)
+            break
+        end
+    end
+    if self.viewing == run then self.viewing = nil end
+    self:RefreshHistory()
+end
+
+function app:ClearHistory()
+    self.sv.history = {}
+    self.viewing = nil
+    self.confirmClear = false
+    self:RefreshHistory()
 end
 
 function app:Contact(entry)
@@ -244,7 +348,7 @@ function app:OwnerChoices()
     local choices = { { id = "all", text = "Everyone" }, { id = "mine", text = "Only me" },
         { id = "team", text = "Team only" } }
     local found = {}
-    for _, entry in ipairs(self.sv.entries) do
+    for _, entry in ipairs(self:Entries()) do
         if not entry.isSelf and not found[entry.ownerKey] then
             found[entry.ownerKey] = true
             choices[#choices + 1] = { id = entry.ownerKey, text = entry.owner }
@@ -262,7 +366,7 @@ function app:CycleOwner()
     local choices, index = self:OwnerChoices(), 1
     for i, choice in ipairs(choices) do if choice.id == self.owner then index = i break end end
     self.owner = choices[index % #choices + 1].id
-    self.page = 1
+    self.scroll = 0
     self:Refresh()
 end
 
@@ -336,8 +440,71 @@ function app:ShowView(view)
     self.view = view
     self.main:SetHidden(view ~= "loot")
     self.settingsView:SetHidden(view ~= "settings")
+    self.historyView:SetHidden(view ~= "history")
     setButton(self.settingsButton, view == "settings" and "Back" or "Settings", view == "settings" and "primary" or "secondary")
-    if view == "settings" then self:RefreshSettings() end
+    setButton(self.historyButton, view == "history" and "Back" or "History", view == "history" and "primary" or "secondary")
+    if view == "settings" then
+        self:RefreshSettings()
+    elseif view == "history" then
+        self.confirmClear = false
+        self:RefreshHistory()
+    else
+        self:Refresh()
+    end
+end
+
+-- Mouse wheel and scroll bar: the table is a window onto the sorted list, so there are no pages.
+function app:ScrollBy(delta)
+    self.scroll = self.scroll + delta
+    self:RenderRows()
+end
+
+function app:HistoryScrollBy(delta)
+    self.histScroll = self.histScroll + delta
+    self:RefreshHistory()
+end
+
+function app:SortBy(key)
+    if self.sortKey == key then
+        self.sortDesc = not self.sortDesc
+    else
+        self.sortKey = key
+        self.sortDesc = key ~= "name" and key ~= "owner"
+    end
+    self.scroll = 0
+    self:Refresh()
+end
+
+local COLUMNS = {
+    { key = "name", text = "ITEM", x = 40, w = 330, align = TEXT_ALIGN_LEFT },
+    { key = "quantity", text = "QTY", x = 380, w = 50, align = TEXT_ALIGN_LEFT },
+    { key = "owner", text = "LOOTER", x = 440, w = 200, align = TEXT_ALIGN_LEFT },
+    { key = "unit", text = "TTC AVG", x = 650, w = 110, align = TEXT_ALIGN_RIGHT },
+    { key = "value", text = "VALUE", x = 770, w = 120, align = TEXT_ALIGN_RIGHT },
+    { key = "time", text = "WHEN", x = 900, w = 70, align = TEXT_ALIGN_LEFT },
+}
+
+function app:RefreshHistory()
+    local history = self.sv.history
+    self.histScroll = math.max(0, math.min(self.histScroll, math.max(0, #history - HIST_ROWS)))
+    self.histEmpty:SetHidden(#history > 0)
+    self.histEmptyHint:SetHidden(#history > 0)
+    self.histSummary:SetText(plural(#history, "saved run") .. " (the last " .. HISTORY_LIMIT .. " are kept)")
+    setButton(self.clearHistoryButton, self.confirmClear and "Click again to clear all" or "Clear history",
+        self.confirmClear and "danger" or "secondary", #history > 0)
+    for i, row in ipairs(self.histRows) do
+        local run = history[self.histScroll + i]
+        row.data = run
+        row.base:SetHidden(not run)
+        if run then
+            row.date:SetText(formatDate(run.endedAt))
+            row.duration:SetText(M.FormatDuration(run.elapsed or 0))
+            row.drops:SetText(tostring(run.drops or 0))
+            row.items:SetText(tostring(run.items or 0))
+            row.value:SetText(money(run.total or 0, run.unpriced or 0))
+        end
+    end
+    self.histBar:Update(#history, HIST_ROWS, self.histScroll)
 end
 
 -- ---------------------------------------------------------------------------
@@ -356,22 +523,26 @@ end
 
 function app:Refresh()
     local sv = self.sv
-    local total, count, unpriced, prices = M.Summarize(sv.entries, priceProvider)
+    local entries = self:Entries()
+    local viewing = self.viewing ~= nil
+    local total, count, unpriced, prices = M.Summarize(entries, priceProvider)
     local mine = {}
-    for _, entry in ipairs(sv.entries) do if entry.isSelf then mine[#mine + 1] = entry end end
+    for _, entry in ipairs(entries) do if entry.isSelf then mine[#mine + 1] = entry end end
     local myTotal, myCount, myUnpriced = M.Summarize(mine, priceProvider, prices)
-    local filtered = M.Filter(sv.entries, self, prices)
+    local filtered = M.Sort(M.Filter(entries, self, prices), self.sortKey, self.sortDesc, prices)
     local filteredTotal, filteredCount, filteredUnpriced = M.Summarize(filtered, priceProvider, prices)
-    local pages = math.max(1, math.ceil(#filtered / ROWS))
-    self.page = math.max(1, math.min(self.page, pages))
+    self.filtered, self.prices = filtered, prices
 
     local recording = sv.recording
     self.pill.label:SetText(recording and "RECORDING" or "PAUSED")
     self.pill.label:SetColor(unpack(recording and C.ok or C.warn))
     self.pill:SetEdgeColor(unpack(recording and C.ok or C.warn))
     local elapsed = self:RefreshTimer()
-    setButton(self.recordButton, recording and "Pause" or (elapsed > 0 and "Resume" or "Start"), recording and "secondary" or "primary")
-    setButton(self.resetButton, self.confirmReset and "Click again to reset" or "Reset session", self.confirmReset and "danger" or "ghost")
+    setButton(self.recordButton, recording and "Pause" or (elapsed > 0 and "Resume" or "Start"),
+        recording and "secondary" or "primary", not viewing)
+    setButton(self.resetButton, self.confirmReset and "Click again to reset" or "Reset session",
+        self.confirmReset and "danger" or "ghost", not viewing)
+    self.liveButton:SetHidden(not viewing)
 
     local function sub(items, missing)
         return plural(items, "item") .. (missing > 0 and ("  -  " .. missing .. " unpriced") or "")
@@ -388,20 +559,36 @@ function app:Refresh()
     setButton(self.qualityButton, "Quality: " .. qualities[self.quality], self.quality > 0 and "chipOn" or "chip")
     setButton(self.priceButton, "Min price: " .. (self.minPrice == 0 and "Any" or gold(self.minPrice)), self.minPrice > 0 and "chipOn" or "chip")
     self.hiddenButton:SetHidden(next(self.hidden) == nil)
-    self.ttcStatus:SetText(TamrielTradeCentrePrice and TamrielTradeCentrePrice.GetPriceInfo and
-        "Prices: TTC average per item (estimates)" or "Tamriel Trade Centre not found: prices are unknown")
+    if viewing then
+        self.ttcStatus:SetText("Saved run from " .. formatDate(self.viewing.endedAt) .. " (read only)")
+    else
+        self.ttcStatus:SetText(TamrielTradeCentrePrice and TamrielTradeCentrePrice.GetPriceInfo and
+            "Prices: TTC average per item (estimates)" or "Tamriel Trade Centre not found: prices are unknown")
+    end
+    for _, column in ipairs(COLUMNS) do
+        local arrow = column.key == self.sortKey and (self.sortDesc and "  v" or "  ^") or ""
+        setButton(self.sortButtons[column.key], column.text .. arrow, column.key == self.sortKey and "chipOn" or "ghost")
+    end
+    self:RenderRows()
+    self:RefreshLauncher()
+end
 
-    self.filterSummary:SetText("Page " .. self.page .. " / " .. pages .. "  -  " .. plural(#filtered, "drop") .. " shown")
-    setButton(self.prevButton, nil, nil, self.page > 1)
-    setButton(self.nextButton, nil, nil, self.page < pages)
+-- Draws the visible slice of the last computed list starting at self.scroll.
+function app:RenderRows()
+    local filtered, prices = self.filtered or {}, self.prices or {}
+    self.scroll = math.max(0, math.min(self.scroll, math.max(0, #filtered - ROWS)))
+    local last = math.min(#filtered, self.scroll + ROWS)
+    self.filterSummary:SetText(#filtered == 0 and "No drops shown" or
+        ("Showing " .. (self.scroll + 1) .. " - " .. last .. " of " .. plural(#filtered, "drop")))
+    self.bar:Update(#filtered, ROWS, self.scroll)
 
     self.emptyTitle:SetHidden(#filtered > 0)
     self.emptyHint:SetHidden(#filtered > 0)
     if #filtered == 0 then
-        if #sv.entries > 0 then
+        if #self:Entries() > 0 then
             self.emptyTitle:SetText("No loot matches your filters")
             self.emptyHint:SetText("Clear the search or change a filter above.")
-        elseif recording then
+        elseif self.sv.recording then
             self.emptyTitle:SetText("Waiting for loot")
             self.emptyHint:SetText("Pick something up or defeat an enemy. Group loot shows up when the game reports it.")
         else
@@ -411,7 +598,7 @@ function app:Refresh()
     end
 
     for i, row in ipairs(self.rows) do
-        local entry = filtered[(self.page - 1) * ROWS + i]
+        local entry = filtered[self.scroll + i]
         row.data = entry
         row.base:SetHidden(not entry)
         if entry then
@@ -425,11 +612,11 @@ function app:Refresh()
             row.unit:SetText(p and gold(p) or "--")
             row.value:SetText(p and gold(p * entry.quantity) or "--")
             row.value:SetColor(unpack(p and C.gold or C.faint))
+            row.when:SetText(formatTime(entry.time, "%H:%M:%S"))
             row.contact:SetHidden(entry.isSelf)
             row.hide:SetHidden(entry.isSelf)
         end
     end
-    self:RefreshLauncher()
 end
 
 function app:RefreshLauncher()
@@ -440,8 +627,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Window
 -- ---------------------------------------------------------------------------
-local function buildCard(parent, key, x, caption, accent)
-    local w = 282
+local function buildCard(parent, key, x, w, caption, accent)
     local card = rect(parent, "Card" .. key, x, 16, w, 78, C.card, C.edge)
     rect(card, "CardBar" .. key, 0, 0, 3, 78, accent)
     label(card, "CardCaption" .. key, 16, 8, w - 24, 18, FONT.small, C.muted, TEXT_ALIGN_LEFT, caption)
@@ -460,11 +646,16 @@ function app:BuildHeader(window)
     label(window, "Subtitle", PAD + 48, 36, 320, 20, FONT.small, C.muted, TEXT_ALIGN_LEFT, "Your loot and your group's loot, with prices")
 
     button(window, "Close", WIDTH - PAD - 32, 16, 32, 32, "X", "secondary", function() SCENE_MANAGER:HideTopLevel(window) end)
-    self.settingsButton = button(window, "SettingsToggle", WIDTH - PAD - 32 - 8 - 92, 16, 92, 32, "Settings", "secondary", function()
+    local settingsX = WIDTH - PAD - 32 - 8 - 92
+    self.settingsButton = button(window, "SettingsToggle", settingsX, 16, 92, 32, "Settings", "secondary", function()
         self:ShowView(self.view == "settings" and "loot" or "settings")
     end)
-    self.timer = label(window, "Timer", WIDTH - PAD - 32 - 8 - 92 - 8 - 130, 16, 130, 32, FONT.heading, C.text, TEXT_ALIGN_RIGHT, "00:00:00")
-    self.pill = rect(window, "Pill", WIDTH - PAD - 32 - 8 - 92 - 8 - 130 - 8 - 120, 20, 120, 24, C.card, C.warn)
+    local historyX = settingsX - 8 - 92
+    self.historyButton = button(window, "HistoryToggle", historyX, 16, 92, 32, "History", "secondary", function()
+        self:ShowView(self.view == "history" and "loot" or "history")
+    end)
+    self.timer = label(window, "Timer", historyX - 8 - 130, 16, 130, 32, FONT.heading, C.text, TEXT_ALIGN_RIGHT, "00:00:00")
+    self.pill = rect(window, "Pill", historyX - 8 - 130 - 8 - 120, 20, 120, 24, C.card, C.warn)
     self.pill.label = label(self.pill, "PillLabel", 0, 0, 120, 24, FONT.small, C.warn, TEXT_ALIGN_CENTER, "PAUSED")
 end
 
@@ -472,10 +663,11 @@ function app:BuildMain(window)
     local main = make(window, "Main", CT_CONTROL, 0, HEADER_H, WIDTH, HEIGHT - HEADER_H)
     self.main = main
 
+    local cardW = math.floor((CONTENT_W - 28) / 3)
     self.cards = {
-        mine = buildCard(main, "Mine", PAD, "MY LOOT", C.accent),
-        all = buildCard(main, "All", PAD + 295, "ALL LOOT (YOU AND YOUR GROUP)", C.gold),
-        shown = buildCard(main, "Shown", PAD + 590, "SHOWN WITH THE FILTERS", C.muted),
+        mine = buildCard(main, "Mine", PAD, cardW, "MY LOOT", C.accent),
+        all = buildCard(main, "All", PAD + cardW + 14, cardW, "ALL LOOT (YOU AND YOUR GROUP)", C.gold),
+        shown = buildCard(main, "Shown", PAD + (cardW + 14) * 2, cardW, "SHOWN WITH THE FILTERS", C.muted),
     }
 
     self.recordButton = button(main, "Record", PAD, 108, 150, 34, "Start", "primary", function()
@@ -489,20 +681,24 @@ function app:BuildMain(window)
             self:Refresh()
         end
     end)
-    self.ttcStatus = label(main, "TTCStatus", PAD + CONTENT_W - 420, 108, 420, 34, FONT.small, C.muted, TEXT_ALIGN_RIGHT, "")
+    self.liveButton = button(main, "Live", PAD + 340, 108, 210, 34, "Back to live session", "chipOn", function()
+        self:LeaveRun()
+    end)
+    self.liveButton:SetHidden(true)
+    self.ttcStatus = label(main, "TTCStatus", PAD + CONTENT_W - 460, 108, 460, 34, FONT.small, C.muted, TEXT_ALIGN_RIGHT, "")
 
     local searchBg = CreateControlFromVirtual(NAME .. "SearchBg", main, "ZO_EditBackdrop")
     searchBg:SetAnchor(TOPLEFT, main, TOPLEFT, PAD, 154)
-    searchBg:SetDimensions(240, 32)
+    searchBg:SetDimensions(280, 32)
     local search = CreateControlFromVirtual(NAME .. "Search", searchBg, "ZO_DefaultEditForBackdrop")
     search:SetMaxInputChars(60)
     search:SetMouseEnabled(true)
     search:SetEditEnabled(true)
-    local hint = label(searchBg, "SearchHint", 8, 0, 224, 32, FONT.small, C.faint, TEXT_ALIGN_LEFT, "Search item or looter")
+    local hint = label(searchBg, "SearchHint", 8, 0, 264, 32, FONT.small, C.faint, TEXT_ALIGN_LEFT, "Search item or looter")
     local function updateHint(c) hint:SetHidden((c:GetText() or "") ~= "") end
     search:SetHandler("OnTextChanged", function(c)
         self.query = c:GetText()
-        self.page = 1
+        self.scroll = 0
         updateHint(c)
         self:Refresh()
     end)
@@ -513,57 +709,64 @@ function app:BuildMain(window)
     searchBg:SetMouseEnabled(true)
     searchBg:SetHandler("OnMouseDown", function() search:TakeFocus() end)
 
-    self.ownerButton = button(main, "Owner", PAD + 248, 154, 190, 32, "", "chip", function() self:CycleOwner() end)
-    self.qualityButton = button(main, "Quality", PAD + 446, 154, 140, 32, "", "chip", function()
+    self.ownerButton = button(main, "Owner", PAD + 292, 154, 220, 32, "", "chip", function() self:CycleOwner() end)
+    self.qualityButton = button(main, "Quality", PAD + 522, 154, 160, 32, "", "chip", function()
         self.quality = (self.quality + 1) % 6
-        self.page = 1
+        self.scroll = 0
         self:Refresh()
     end)
     local priceSteps = { 0, 100, 1000, 10000, 100000 }
-    self.priceButton = button(main, "Price", PAD + 594, 154, 170, 32, "", "chip", function()
+    self.priceButton = button(main, "Price", PAD + 692, 154, 190, 32, "", "chip", function()
         local index = 1
         for i, price in ipairs(priceSteps) do if price == self.minPrice then index = i break end end
         self.minPrice = priceSteps[index % #priceSteps + 1]
-        self.page = 1
+        self.scroll = 0
         self:Refresh()
     end)
-    self.hiddenButton = button(main, "Unhide", PAD + 772, 154, 100, 32, "Unhide all", "chipOn", function()
+    self.hiddenButton = button(main, "Unhide", PAD + 892, 154, 110, 32, "Unhide all", "chipOn", function()
         self.hidden = {}
         self:Refresh()
     end)
 
-    -- Table
+    -- Table: the column titles sort the list.
     local headY = 198
-    rect(main, "TableHead", PAD, headY, CONTENT_W, 26, C.header, C.edge)
-    local function heading(name, x, w, align, text)
-        label(main, "Heading" .. name, PAD + x, headY, w, 26, FONT.small, C.muted, align, text)
+    rect(main, "TableHead", PAD, headY, TABLE_W, 26, C.header, C.edge)
+    self.sortButtons = {}
+    for _, column in ipairs(COLUMNS) do
+        local b = button(main, "Sort" .. column.key, PAD + column.x, headY, column.w, 26, column.text, "ghost", function()
+            self:SortBy(column.key)
+        end)
+        b.label:SetFont(FONT.small)
+        b.label:SetHorizontalAlignment(column.align)
+        self.sortButtons[column.key] = b
     end
-    heading("Item", 48, 260, TEXT_ALIGN_LEFT, "ITEM")
-    heading("Qty", 320, 44, TEXT_ALIGN_LEFT, "QTY")
-    heading("Looter", 372, 148, TEXT_ALIGN_LEFT, "LOOTER")
-    heading("Unit", 524, 92, TEXT_ALIGN_RIGHT, "TTC AVG")
-    heading("Value", 620, 100, TEXT_ALIGN_RIGHT, "VALUE")
 
+    local function wheel(control)
+        control:SetHandler("OnMouseWheel", function(_, delta) self:ScrollBy(-delta * 3) end)
+    end
     self.rows = {}
     for i = 1, ROWS do
         local row = {}
-        row.base = make(main, "Row" .. i, CT_CONTROL, PAD, headY + 30 + (i - 1) * ROW_H, CONTENT_W, ROW_H - 2)
-        row.stripe = rect(row.base, "Stripe" .. i, 0, 0, CONTENT_W, ROW_H - 2, i % 2 == 0 and C.rowAlt or C.row)
-        row.icon = make(row.base, "Icon" .. i, CT_TEXTURE, 10, 4, 28, 28)
-        row.name = label(row.base, "Name" .. i, 48, 0, 266, ROW_H - 2, FONT.bold, C.text)
-        row.quantity = label(row.base, "Qty" .. i, 320, 0, 44, ROW_H - 2, FONT.body, C.text)
-        row.owner = label(row.base, "Looter" .. i, 372, 0, 148, ROW_H - 2, FONT.body, C.text)
-        row.unit = label(row.base, "Unit" .. i, 524, 0, 92, ROW_H - 2, FONT.body, C.muted, TEXT_ALIGN_RIGHT)
-        row.value = label(row.base, "Value" .. i, 620, 0, 100, ROW_H - 2, FONT.bold, C.gold, TEXT_ALIGN_RIGHT)
-        row.contact = button(row.base, "Whisper" .. i, 734, 5, 78, 26, "Whisper", "secondary", function() self:Contact(row.data) end)
-        row.hide = button(row.base, "Hide" .. i, 818, 5, 50, 26, "Hide", "ghost", function()
+        row.base = make(main, "Row" .. i, CT_CONTROL, PAD, headY + 30 + (i - 1) * ROW_H, TABLE_W, ROW_H - 2)
+        row.stripe = rect(row.base, "Stripe" .. i, 0, 0, TABLE_W, ROW_H - 2, i % 2 == 0 and C.rowAlt or C.row)
+        row.icon = make(row.base, "Icon" .. i, CT_TEXTURE, 10, 3, 22, 22)
+        row.name = label(row.base, "Name" .. i, 40, 0, 330, ROW_H - 2, FONT.body, C.text)
+        row.quantity = label(row.base, "Qty" .. i, 380, 0, 50, ROW_H - 2, FONT.small, C.text)
+        row.owner = label(row.base, "Looter" .. i, 440, 0, 200, ROW_H - 2, FONT.small, C.text)
+        row.unit = label(row.base, "Unit" .. i, 650, 0, 110, ROW_H - 2, FONT.small, C.muted, TEXT_ALIGN_RIGHT)
+        row.value = label(row.base, "Value" .. i, 770, 0, 120, ROW_H - 2, FONT.small, C.gold, TEXT_ALIGN_RIGHT)
+        row.when = label(row.base, "When" .. i, 900, 0, 70, ROW_H - 2, FONT.small, C.faint)
+        row.contact = button(row.base, "Whisper" .. i, 978, 3, 66, 22, "Whisper", "secondary", function() self:Contact(row.data) end)
+        row.contact.label:SetFont(FONT.small)
+        row.hide = button(row.base, "Hide" .. i, 1048, 3, 40, 22, "Hide", "ghost", function()
             if row.data then
                 self.hidden[row.data.ownerKey] = true
                 self:Refresh()
             end
         end)
+        row.hide.label:SetFont(FONT.small)
         -- Hover the item for its tooltip.
-        row.tip = make(row.base, "Tip" .. i, CT_CONTROL, 0, 0, 316, ROW_H - 2)
+        row.tip = make(row.base, "Tip" .. i, CT_CONTROL, 0, 0, 640, ROW_H - 2)
         row.tip:SetMouseEnabled(true)
         row.tip:SetHandler("OnMouseEnter", function(c)
             row.stripe:SetCenterColor(unpack(C.rowHover))
@@ -576,23 +779,93 @@ function app:BuildMain(window)
             row.stripe:SetCenterColor(unpack(i % 2 == 0 and C.rowAlt or C.row))
             ClearTooltip(ItemTooltip)
         end)
+        wheel(row.tip)
+        wheel(row.contact.hit)
+        wheel(row.hide.hit)
         self.rows[i] = row
     end
-    self.emptyTitle = label(main, "EmptyTitle", PAD, headY + 90, CONTENT_W, 30, FONT.heading, C.text, TEXT_ALIGN_CENTER)
-    self.emptyHint = label(main, "EmptyHint", PAD + 80, headY + 124, CONTENT_W - 160, 24, FONT.body, C.muted, TEXT_ALIGN_CENTER)
+    self.bar = scrollbar(main, "Scroll", PAD + TABLE_W + 10, headY + 30, ROWS * ROW_H - 2, function(frac)
+        self.scroll = math.floor(frac * math.max(0, #(self.filtered or {}) - ROWS) + 0.5)
+        self:RenderRows()
+    end)
+    wheel(self.bar.hit)
+    window:SetHandler("OnMouseWheel", function(_, delta)
+        if self.view == "loot" then
+            self:ScrollBy(-delta * 3)
+        elseif self.view == "history" then
+            self:HistoryScrollBy(-delta * 2)
+        end
+    end)
+    self.emptyTitle = label(main, "EmptyTitle", PAD, headY + 90, TABLE_W, 30, FONT.heading, C.text, TEXT_ALIGN_CENTER)
+    self.emptyHint = label(main, "EmptyHint", PAD + 80, headY + 124, TABLE_W - 160, 24, FONT.body, C.muted, TEXT_ALIGN_CENTER)
 
-    local footY = headY + 30 + ROWS * ROW_H + 4
-    self.filterSummary = label(main, "FilterSummary", PAD, footY, 520, 30, FONT.body, C.muted)
-    self.prevButton = button(main, "Prev", PAD + CONTENT_W - 208, footY, 100, 30, "Previous", "secondary", function()
-        self.page = self.page - 1
-        self:Refresh()
-    end)
-    self.nextButton = button(main, "Next", PAD + CONTENT_W - 100, footY, 100, 30, "Next", "secondary", function()
-        self.page = self.page + 1
-        self:Refresh()
-    end)
-    label(main, "Footnote", PAD, footY + 36, CONTENT_W, 18, FONT.small, C.faint, TEXT_ALIGN_LEFT,
+    local footY = headY + 30 + ROWS * ROW_H + 6
+    self.filterSummary = label(main, "FilterSummary", PAD, footY, 520, 28, FONT.body, C.muted)
+    label(main, "ScrollHint", PAD + CONTENT_W - 560, footY, 560, 28, FONT.small, C.faint, TEXT_ALIGN_RIGHT,
+        "Scroll with the mouse wheel or the bar. Click a column title to sort.")
+    label(main, "Footnote", PAD, footY + 32, CONTENT_W, 18, FONT.small, C.faint, TEXT_ALIGN_LEFT,
         "Only loot reported by ESO is recorded. Prices are estimates; -- means TTC has no price.")
+end
+
+function app:BuildHistory(window)
+    local view = make(window, "HistoryView", CT_CONTROL, 0, HEADER_H, WIDTH, HEIGHT - HEADER_H)
+    view:SetHidden(true)
+    self.historyView = view
+    label(view, "HistoryTitle", PAD, 14, 140, 30, FONT.heading, C.gold, TEXT_ALIGN_LEFT, "HISTORY")
+    self.histSummary = label(view, "HistorySummary", PAD + 130, 14, 600, 30, FONT.small, C.muted, TEXT_ALIGN_LEFT)
+    self.clearHistoryButton = button(view, "ClearHistory", PAD + CONTENT_W - 220, 12, 220, 32, "Clear history", "secondary", function()
+        if self.confirmClear then
+            self:ClearHistory()
+        else
+            self.confirmClear = true
+            self:RefreshHistory()
+        end
+    end)
+
+    local headY = 58
+    rect(view, "HistoryHead", PAD, headY, TABLE_W, 26, C.header, C.edge)
+    local function heading(x, w, align, text)
+        label(view, "HistoryHeading" .. text, PAD + x, headY, w, 26, FONT.small, C.muted, align, text)
+    end
+    heading(16, 240, TEXT_ALIGN_LEFT, "SAVED")
+    heading(270, 120, TEXT_ALIGN_LEFT, "DURATION")
+    heading(400, 90, TEXT_ALIGN_LEFT, "DROPS")
+    heading(500, 90, TEXT_ALIGN_LEFT, "ITEMS")
+    heading(600, 160, TEXT_ALIGN_RIGHT, "VALUE")
+
+    local function wheel(control)
+        control:SetHandler("OnMouseWheel", function(_, delta) self:HistoryScrollBy(-delta * 2) end)
+    end
+    self.histRows = {}
+    for i = 1, HIST_ROWS do
+        local row = {}
+        row.base = make(view, "HistoryRow" .. i, CT_CONTROL, PAD, headY + 30 + (i - 1) * HIST_ROW_H, TABLE_W, HIST_ROW_H - 2)
+        rect(row.base, "HistoryStripe" .. i, 0, 0, TABLE_W, HIST_ROW_H - 2, i % 2 == 0 and C.rowAlt or C.row)
+        row.date = label(row.base, "HistoryDate" .. i, 16, 0, 240, HIST_ROW_H - 2, FONT.body, C.text)
+        row.duration = label(row.base, "HistoryDuration" .. i, 270, 0, 120, HIST_ROW_H - 2, FONT.body, C.muted)
+        row.drops = label(row.base, "HistoryDrops" .. i, 400, 0, 90, HIST_ROW_H - 2, FONT.body, C.text)
+        row.items = label(row.base, "HistoryItems" .. i, 500, 0, 90, HIST_ROW_H - 2, FONT.body, C.text)
+        row.value = label(row.base, "HistoryValue" .. i, 600, 0, 160, HIST_ROW_H - 2, FONT.bold, C.gold, TEXT_ALIGN_RIGHT)
+        row.view = button(row.base, "HistoryView" .. i, TABLE_W - 224, 6, 100, 28, "View", "primary", function()
+            if row.data then self:ViewRun(row.data) end
+        end)
+        row.delete = button(row.base, "HistoryDelete" .. i, TABLE_W - 114, 6, 100, 28, "Delete", "danger", function()
+            if row.data then self:DeleteRun(row.data) end
+        end)
+        wheel(row.view.hit)
+        wheel(row.delete.hit)
+        self.histRows[i] = row
+    end
+    self.histBar = scrollbar(view, "HistoryScroll", PAD + TABLE_W + 10, headY + 30, HIST_ROWS * HIST_ROW_H - 2, function(frac)
+        self.histScroll = math.floor(frac * math.max(0, #self.sv.history - HIST_ROWS) + 0.5)
+        self:RefreshHistory()
+    end)
+    wheel(self.histBar.hit)
+    self.histEmpty = label(view, "HistoryEmpty", PAD, headY + 110, TABLE_W, 30, FONT.heading, C.text, TEXT_ALIGN_CENTER, "No saved runs yet")
+    self.histEmptyHint = label(view, "HistoryEmptyHint", PAD + 80, headY + 146, TABLE_W - 160, 24, FONT.body, C.muted, TEXT_ALIGN_CENTER,
+        "When you reset a session that has loot, it is saved here so you can look at it later.")
+    label(view, "HistoryNote", PAD, headY + 30 + HIST_ROWS * HIST_ROW_H + 8, CONTENT_W, 40, FONT.small, C.faint, TEXT_ALIGN_LEFT,
+        "View opens a saved run in the loot table (read only). Delete removes one run. Clear history removes all of them.")
 end
 
 function app:BuildSettings(window)
@@ -705,6 +978,7 @@ function app:CreateUI()
 
     self:BuildHeader(window)
     self:BuildMain(window)
+    self:BuildHistory(window)
     self:BuildSettings(window)
     self:BuildLauncher()
     SCENE_MANAGER:RegisterTopLevel(window, false)
@@ -712,6 +986,7 @@ function app:CreateUI()
 end
 
 function app:Open(view)
+    if self.window:IsHidden() then self.viewing = nil end
     self:ShowView(view or "loot")
     if self.window:IsHidden() then
         raiseTooltips()
@@ -763,9 +1038,10 @@ local function loaded(_, addon)
     if addon ~= NAME then return end
     EVENT_MANAGER:UnregisterForEvent(NAME, EVENT_ADD_ON_LOADED)
     app.sv = ZO_SavedVars:NewAccountWide("SessionLootSavedVariables", 1, nil, {
-        recording = false, linkInWhisper = true, entries = {}, elapsedSeconds = 0,
+        recording = false, linkInWhisper = true, entries = {}, elapsedSeconds = 0, history = {},
         settings = { showIcon = true, autoStart = false, scale = 100, opacity = 100 },
     })
+    app.sv.history = app.sv.history or {}
     if app.sv.settings.autoStart and not app.sv.recording then
         app.sv.startedAt = GetTimeStamp()
         app.sv.recording = true
