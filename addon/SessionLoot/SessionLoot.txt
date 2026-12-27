@@ -1,10 +1,10 @@
 ## Title: Session Loot
-## Description: Track your loot and visible group loot during a session, with optional TTC prices.
+## Description: Track your loot and your group's loot with prices. Has a draggable loot button, a clean window and settings.
 ## Author: Deal Radar contributors
-## Version: 0.1.0
+## Version: 0.2.0
 ## APIVersion: 101050
 ## SavedVariables: SessionLootSavedVariables
-## OptionalDependsOn: TamrielTradeCentre
+## OptionalDependsOn: TamrielTradeCentre LibAddonMenu-2.0
 
 Model.lua
 SessionLoot.lua

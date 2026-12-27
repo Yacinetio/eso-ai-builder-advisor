@@ -1,30 +1,143 @@
 local NAME = "SessionLoot"
 local M = SessionLootModel
-local ROWS = 9
-local app = { page = 1, query = "", owner = "all", quality = 0, minPrice = 0, hidden = {} }
+local unpack = table.unpack or unpack
+
+local ROWS = 8
+local WIDTH, HEIGHT, PAD = 920, 672, 24
+local CONTENT_W = WIDTH - PAD * 2
+local HEADER_H = 64
+local ROW_H = 38
+local ICON = "/esoui/art/mainmenu/menubar_inventory_up.dds"
+local VERSION = "0.2.0"
+
+local app = { page = 1, query = "", owner = "all", quality = 0, minPrice = 0, hidden = {}, view = "loot" }
 SessionLoot = app
 
+-- ---------------------------------------------------------------------------
+-- Look
+-- ---------------------------------------------------------------------------
+local C = {
+    window = { 0.04, 0.055, 0.075, 0.98 },
+    header = { 0.065, 0.095, 0.12, 1 },
+    card = { 0.09, 0.12, 0.15, 1 },
+    cardHover = { 0.13, 0.17, 0.21, 1 },
+    row = { 0.07, 0.095, 0.12, 1 },
+    rowAlt = { 0.085, 0.115, 0.145, 1 },
+    rowHover = { 0.14, 0.21, 0.23, 1 },
+    edge = { 0.2, 0.27, 0.31, 1 },
+    clear = { 0, 0, 0, 0 },
+    accent = { 0.32, 0.73, 0.66, 1 },
+    accentDark = { 0.14, 0.38, 0.36, 1 },
+    accentHover = { 0.19, 0.5, 0.46, 1 },
+    gold = { 0.93, 0.78, 0.42, 1 },
+    text = { 0.91, 0.93, 0.94, 1 },
+    muted = { 0.56, 0.63, 0.67, 1 },
+    faint = { 0.38, 0.43, 0.46, 1 },
+    ok = { 0.46, 0.85, 0.62, 1 },
+    warn = { 0.93, 0.72, 0.36, 1 },
+    bad = { 0.9, 0.38, 0.38, 1 },
+    badDark = { 0.36, 0.13, 0.13, 1 },
+}
+
+local STYLES = {
+    primary = { fill = C.accentDark, hover = C.accentHover, edge = C.accent, text = C.text },
+    secondary = { fill = C.card, hover = C.cardHover, edge = C.edge, text = C.text },
+    ghost = { fill = C.clear, hover = C.cardHover, edge = C.clear, text = C.muted },
+    chip = { fill = C.card, hover = C.cardHover, edge = C.edge, text = C.muted },
+    chipOn = { fill = C.accentDark, hover = C.accentHover, edge = C.accent, text = C.text },
+    danger = { fill = C.badDark, hover = { 0.5, 0.17, 0.17, 1 }, edge = C.bad, text = C.text },
+}
+
+local FONT = { title = "ZoFontWinH1", heading = "ZoFontWinH2", body = "ZoFontGame", bold = "ZoFontGameBold", small = "ZoFontGameSmall" }
+
+-- ---------------------------------------------------------------------------
+-- Controls
+-- ---------------------------------------------------------------------------
 local function say(text) d("|c71d4c3[Session Loot]|r " .. text) end
-local function control(parent, name, kind, x, y, w, h)
+
+local function make(parent, name, kind, x, y, w, h)
     local c = WINDOW_MANAGER:CreateControl(NAME .. name, parent, kind)
     c:SetAnchor(TOPLEFT, parent, TOPLEFT, x, y)
     c:SetDimensions(w, h)
     return c
 end
-local function label(parent, name, x, y, w, h, font, text)
-    local c = control(parent, name, CT_LABEL, x, y, w, h)
-    c:SetFont(font or "ZoFontGameSmall")
-    c:SetText(text or "")
+
+local function rect(parent, name, x, y, w, h, fill, edge)
+    local c = make(parent, name, CT_BACKDROP, x, y, w, h)
+    c:SetCenterColor(unpack(fill))
+    c:SetEdgeTexture("", 1, 1, 1, 0)
+    c:SetEdgeColor(unpack(edge or C.clear))
     return c
 end
-local function button(parent, name, x, y, w, h, text, callback)
-    local c = CreateControlFromVirtual(NAME .. name, parent, "ZO_DefaultButton")
-    c:SetAnchor(TOPLEFT, parent, TOPLEFT, x, y)
-    c:SetDimensions(w, h)
-    c:SetText(text)
-    c:SetHandler("OnClicked", callback)
+
+local function label(parent, name, x, y, w, h, font, color, align, value)
+    local c = make(parent, name, CT_LABEL, x, y, w, h)
+    c:SetFont(font or FONT.body)
+    c:SetColor(unpack(color or C.text))
+    c:SetHorizontalAlignment(align or TEXT_ALIGN_LEFT)
+    c:SetVerticalAlignment(TEXT_ALIGN_CENTER)
+    c:SetText(value or "")
     return c
 end
+
+-- Invisible mouse area on top of a control: a transparent backdrop never gets the mouse in game.
+local function hitArea(owner, name)
+    local h = WINDOW_MANAGER:CreateControl(NAME .. name .. "Hit", owner, CT_CONTROL)
+    h:SetAnchorFill(owner)
+    h:SetMouseEnabled(true)
+    return h
+end
+
+local function paintButton(b)
+    local s = STYLES[b.style]
+    b:SetCenterColor(unpack((b.hover and b.enabled) and s.hover or s.fill))
+    b:SetEdgeColor(unpack(s.edge))
+    b.label:SetColor(unpack(b.enabled and s.text or C.faint))
+end
+
+local function setButton(b, caption, style, enabled)
+    if caption then b.label:SetText(caption) end
+    if style then b.style = style end
+    if enabled ~= nil then b.enabled = enabled end
+    paintButton(b)
+end
+
+local function button(parent, name, x, y, w, h, caption, style, onClick)
+    local b = rect(parent, name, x, y, w, h, C.card)
+    b.label = label(b, name .. "Label", 0, 0, w, h, FONT.bold, C.text, TEXT_ALIGN_CENTER, caption)
+    b.style, b.enabled, b.onClick = style, true, onClick
+    paintButton(b)
+    local hit = hitArea(b, name)
+    hit:SetHandler("OnMouseEnter", function() b.hover = true paintButton(b) end)
+    hit:SetHandler("OnMouseExit", function() b.hover = false paintButton(b) end)
+    hit:SetHandler("OnMouseUp", function(_, mouseButton, upInside)
+        if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT and b.enabled and b.onClick then
+            if PlaySound and SOUNDS then PlaySound(SOUNDS.DEFAULT_CLICK) end
+            b.onClick(b)
+        end
+    end)
+    b.hit = hit
+    return b
+end
+
+-- Game tooltips would otherwise draw behind the window.
+local function raiseTooltips()
+    for _, tooltip in ipairs({ ItemTooltip, InformationTooltip }) do
+        local c = tooltip
+        while c and c ~= GuiRoot do
+            pcall(function()
+                c:SetDrawTier(DT_HIGH)
+                c:SetDrawLayer(DL_OVERLAY)
+                c:SetDrawLevel(200)
+            end)
+            c = c.GetParent and c:GetParent() or nil
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Helpers
+-- ---------------------------------------------------------------------------
 local function priceProvider(link)
     if TamrielTradeCentrePrice and TamrielTradeCentrePrice.GetPriceInfo then
         local ok, result = pcall(TamrielTradeCentrePrice.GetPriceInfo, TamrielTradeCentrePrice, link)
@@ -35,12 +148,22 @@ local function priceProvider(link)
         end
     end
 end
+
 local function gold(value)
     local text = tostring(math.floor(value + 0.5))
     local changed
     repeat text, changed = text:gsub("^(%-?%d+)(%d%d%d)", "%1,%2") until changed == 0
     return text .. "g"
 end
+
+-- A total that is only unknown prices shows "--" instead of a misleading 0g.
+local function money(total, unpriced)
+    if total == 0 and unpriced > 0 then return "--" end
+    return gold(total)
+end
+
+local function plural(count, word) return count .. " " .. word .. (count == 1 and "" or "s") end
+
 local function ownerFor(receivedBy, isSelf)
     if isSelf then
         local name = GetDisplayName()
@@ -61,6 +184,9 @@ local function ownerFor(receivedBy, isSelf)
     return character, character
 end
 
+-- ---------------------------------------------------------------------------
+-- Recording and session state
+-- ---------------------------------------------------------------------------
 function app:Record(receivedBy, link, quantity, lootType, isSelf)
     if not self.sv.recording or lootType ~= LOOT_TYPE_ITEM then return end
     if type(link) ~= "string" or not link:find("|H%d*:item:") then return end
@@ -73,6 +199,31 @@ function app:Record(receivedBy, link, quantity, lootType, isSelf)
         isSelf = isSelf == true, time = GetTimeStamp(),
     }
     if M.Add(self.sv.entries, entry) and self.window and not self.window:IsHidden() then self:Refresh() end
+end
+
+function app:SetRecording(on)
+    local now = GetTimeStamp()
+    if on and not self.sv.recording then
+        self.sv.startedAt = now
+        self.sv.recording = true
+    elseif not on and self.sv.recording then
+        self.sv.elapsedSeconds = M.Elapsed(self.sv.elapsedSeconds, self.sv.startedAt, now)
+        self.sv.startedAt = nil
+        self.sv.recording = false
+    end
+    self.confirmReset = false
+    self:Refresh()
+end
+
+function app:ResetSession()
+    self.sv.entries = {}
+    self.sv.recording = false
+    self.sv.elapsedSeconds = 0
+    self.sv.startedAt = nil
+    self.hidden, self.owner, self.page = {}, "all", 1
+    self.confirmReset = false
+    say("Session reset and paused. Press Start to record a new one.")
+    self:Refresh()
 end
 
 function app:Contact(entry)
@@ -115,195 +266,530 @@ function app:CycleOwner()
     self:Refresh()
 end
 
+-- ---------------------------------------------------------------------------
+-- Settings
+-- ---------------------------------------------------------------------------
+local SETTINGS_ROWS = {
+    { key = "showIcon", kind = "toggle", name = "Show the loot button",
+        desc = "A draggable button on your screen. Click it to open this window." },
+    { key = "autoStart", kind = "toggle", name = "Start recording at login",
+        desc = "Recording resumes by itself when you log in. Off keeps a new session paused." },
+    { key = "linkInWhisper", kind = "toggle", root = true, name = "Item link in whispers",
+        desc = "Whisper opens an unsent message that mentions the item. You send it yourself." },
+    { key = "scale", kind = "step", min = 70, max = 130, step = 10, name = "Window size",
+        desc = "Makes this window smaller or bigger." },
+    { key = "opacity", kind = "step", min = 50, max = 100, step = 10, name = "Window opacity",
+        desc = "Lower values let you see the game behind the window." },
+}
+
+function app:GetSetting(row)
+    if row.root then return self.sv[row.key] end
+    return self.sv.settings[row.key]
+end
+
+function app:SetSetting(key, value)
+    for _, row in ipairs(SETTINGS_ROWS) do
+        if row.key == key then
+            if row.root then self.sv[key] = value else self.sv.settings[key] = value end
+        end
+    end
+    self:ApplySettings()
+end
+
+function app:ApplySettings()
+    local settings = self.sv.settings
+    if self.window then
+        self.window:SetScale(settings.scale / 100)
+        self.window:SetAlpha(settings.opacity / 100)
+    end
+    if self.launcher then
+        if self.launcherFragment then
+            self.launcherFragment:SetHiddenForReason("disabled", not settings.showIcon)
+        else
+            self.launcher:SetHidden(not settings.showIcon)
+        end
+    end
+    if self.settingsRows then self:RefreshSettings() end
+    self:RefreshLauncher()
+end
+
+function app:RefreshSettings()
+    for _, entry in ipairs(self.settingsRows) do
+        local row, value = entry.row, self:GetSetting(entry.row)
+        if row.kind == "toggle" then
+            setButton(entry.toggle, value and "ON" or "OFF", value and "primary" or "secondary")
+        else
+            entry.value:SetText(value .. "%")
+            setButton(entry.minus, nil, nil, value > row.min)
+            setButton(entry.plus, nil, nil, value < row.max)
+        end
+    end
+end
+
+function app:ResetLauncherPosition()
+    self.sv.launcherPos = nil
+    self.launcher:ClearAnchors()
+    self.launcher:SetAnchor(RIGHT, GuiRoot, RIGHT, -40, -160)
+end
+
+function app:ShowView(view)
+    self.view = view
+    self.main:SetHidden(view ~= "loot")
+    self.settingsView:SetHidden(view ~= "settings")
+    setButton(self.settingsButton, view == "settings" and "Back" or "Settings", view == "settings" and "primary" or "secondary")
+    if view == "settings" then self:RefreshSettings() end
+end
+
+-- ---------------------------------------------------------------------------
+-- Refresh
+-- ---------------------------------------------------------------------------
 function app:RefreshTimer()
     local elapsed = M.Elapsed(self.sv.elapsedSeconds, self.sv.recording and self.sv.startedAt, GetTimeStamp())
-    self.timer:SetText("SESSION  " .. M.FormatDuration(elapsed))
+    self.timer:SetText(M.FormatDuration(elapsed))
+    return elapsed
+end
+
+local function setCard(card, value, sub)
+    card.value:SetText(value)
+    card.sub:SetText(sub)
 end
 
 function app:Refresh()
-    local total, count, unpriced, prices = M.Summarize(self.sv.entries, priceProvider)
+    local sv = self.sv
+    local total, count, unpriced, prices = M.Summarize(sv.entries, priceProvider)
     local mine = {}
-    for _, entry in ipairs(self.sv.entries) do if entry.isSelf then mine[#mine + 1] = entry end end
-    local myTotal, _, myUnpriced = M.Summarize(mine, priceProvider, prices)
-    local filtered = M.Filter(self.sv.entries, self, prices)
+    for _, entry in ipairs(sv.entries) do if entry.isSelf then mine[#mine + 1] = entry end end
+    local myTotal, myCount, myUnpriced = M.Summarize(mine, priceProvider, prices)
+    local filtered = M.Filter(sv.entries, self, prices)
     local filteredTotal, filteredCount, filteredUnpriced = M.Summarize(filtered, priceProvider, prices)
     local pages = math.max(1, math.ceil(#filtered / ROWS))
     self.page = math.max(1, math.min(self.page, pages))
-    self.recordButton:SetText(self.sv.recording and "Pause" or "Start / Resume")
-    self.recordState:SetText(self.sv.recording and "|c75d9a7RECORDING|r" or "|cdbb979PAUSED|r")
-    self:RefreshTimer()
-    self.summary:SetText("My loot: " .. gold(myTotal) .. "  (" .. myUnpriced .. " unpriced)    |    All: " ..
-        gold(total) .. "  /  " .. count .. " items  (" .. unpriced .. " unpriced)")
-    self.filterSummary:SetText("Shown: " .. #filtered .. " drops / " .. filteredCount .. " items  |  " ..
-        gold(filteredTotal) .. "  (" .. filteredUnpriced .. " unpriced)    |    Page " .. self.page .. " / " .. pages)
+
+    local recording = sv.recording
+    self.pill.label:SetText(recording and "RECORDING" or "PAUSED")
+    self.pill.label:SetColor(unpack(recording and C.ok or C.warn))
+    self.pill:SetEdgeColor(unpack(recording and C.ok or C.warn))
+    local elapsed = self:RefreshTimer()
+    setButton(self.recordButton, recording and "Pause" or (elapsed > 0 and "Resume" or "Start"), recording and "secondary" or "primary")
+    setButton(self.resetButton, self.confirmReset and "Click again to reset" or "Reset session", self.confirmReset and "danger" or "ghost")
+
+    local function sub(items, missing)
+        return plural(items, "item") .. (missing > 0 and ("  -  " .. missing .. " unpriced") or "")
+    end
+    setCard(self.cards.mine, money(myTotal, myUnpriced), sub(myCount, myUnpriced))
+    setCard(self.cards.all, money(total, unpriced), sub(count, unpriced))
+    setCard(self.cards.shown, money(filteredTotal, filteredUnpriced),
+        plural(#filtered, "drop") .. ", " .. plural(filteredCount, "item") .. (filteredUnpriced > 0 and ("  -  " .. filteredUnpriced .. " unpriced") or ""))
+
     local ownerText = "Everyone"
     for _, choice in ipairs(self:OwnerChoices()) do if choice.id == self.owner then ownerText = choice.text break end end
-    self.ownerButton:SetText("Looter: " .. ownerText)
+    setButton(self.ownerButton, "Looter: " .. ownerText, self.owner ~= "all" and "chipOn" or "chip")
     local qualities = { [0] = "Any", "White+", "Green+", "Blue+", "Purple+", "Gold+" }
-    self.qualityButton:SetText("Quality: " .. qualities[self.quality])
-    self.priceButton:SetText("Min: " .. (self.minPrice == 0 and "Any" or gold(self.minPrice)))
-    self.linkButton:SetText(self.sv.linkInWhisper and "Whisper: item link ON" or "Whisper: item link OFF")
-    self.resetButton:SetText(self.confirmReset and "Confirm reset" or "Reset session")
-    self.hiddenButton:SetText(next(self.hidden) and "Unhide all" or "None hidden")
+    setButton(self.qualityButton, "Quality: " .. qualities[self.quality], self.quality > 0 and "chipOn" or "chip")
+    setButton(self.priceButton, "Min price: " .. (self.minPrice == 0 and "Any" or gold(self.minPrice)), self.minPrice > 0 and "chipOn" or "chip")
+    self.hiddenButton:SetHidden(next(self.hidden) == nil)
     self.ttcStatus:SetText(TamrielTradeCentrePrice and TamrielTradeCentrePrice.GetPriceInfo and
-        "TTC average per item (estimates)" or "TTC unavailable: prices are unknown")
+        "Prices: TTC average per item (estimates)" or "Tamriel Trade Centre not found: prices are unknown")
+
+    self.filterSummary:SetText("Page " .. self.page .. " / " .. pages .. "  -  " .. plural(#filtered, "drop") .. " shown")
+    setButton(self.prevButton, nil, nil, self.page > 1)
+    setButton(self.nextButton, nil, nil, self.page < pages)
+
+    self.emptyTitle:SetHidden(#filtered > 0)
+    self.emptyHint:SetHidden(#filtered > 0)
+    if #filtered == 0 then
+        if #sv.entries > 0 then
+            self.emptyTitle:SetText("No loot matches your filters")
+            self.emptyHint:SetText("Clear the search or change a filter above.")
+        elseif recording then
+            self.emptyTitle:SetText("Waiting for loot")
+            self.emptyHint:SetText("Pick something up or defeat an enemy. Group loot shows up when the game reports it.")
+        else
+            self.emptyTitle:SetText("Recording is paused")
+            self.emptyHint:SetText("Press Start to begin tracking your loot and your group's loot.")
+        end
+    end
+
     for i, row in ipairs(self.rows) do
         local entry = filtered[(self.page - 1) * ROWS + i]
         row.data = entry
         row.base:SetHidden(not entry)
         if entry then
             local p = prices[entry.link]
+            row.icon:SetTexture(GetItemLinkIcon and GetItemLinkIcon(entry.link) or ICON)
             row.name:SetText(entry.name)
+            row.name:SetColor(GetItemQualityColor(entry.quality or 1):UnpackRGBA())
             row.quantity:SetText("x" .. entry.quantity)
             row.owner:SetText(entry.owner)
+            row.owner:SetColor(unpack(entry.isSelf and C.accent or C.text))
             row.unit:SetText(p and gold(p) or "--")
             row.value:SetText(p and gold(p * entry.quantity) or "--")
+            row.value:SetColor(unpack(p and C.gold or C.faint))
             row.contact:SetHidden(entry.isSelf)
             row.hide:SetHidden(entry.isSelf)
         end
     end
+    self:RefreshLauncher()
+end
+
+function app:RefreshLauncher()
+    if not self.launcher or not self.sv then return end
+    self.launcherDot:SetColor(unpack(self.sv.recording and C.ok or C.warn))
+end
+
+-- ---------------------------------------------------------------------------
+-- Window
+-- ---------------------------------------------------------------------------
+local function buildCard(parent, key, x, caption, accent)
+    local w = 282
+    local card = rect(parent, "Card" .. key, x, 16, w, 78, C.card, C.edge)
+    rect(card, "CardBar" .. key, 0, 0, 3, 78, accent)
+    label(card, "CardCaption" .. key, 16, 8, w - 24, 18, FONT.small, C.muted, TEXT_ALIGN_LEFT, caption)
+    card.value = label(card, "CardValue" .. key, 16, 26, w - 24, 32, FONT.title, C.gold, TEXT_ALIGN_LEFT, "--")
+    card.sub = label(card, "CardSub" .. key, 16, 56, w - 24, 18, FONT.small, C.muted, TEXT_ALIGN_LEFT, "")
+    return card
+end
+
+function app:BuildHeader(window)
+    rect(window, "Header", 0, 0, WIDTH, HEADER_H, C.header)
+    rect(window, "HeaderLine", 0, HEADER_H - 2, WIDTH, 2, C.accent)
+    local icon = make(window, "HeaderIcon", CT_TEXTURE, PAD, 14, 36, 36)
+    icon:SetTexture(ICON)
+    icon:SetColor(unpack(C.accent))
+    label(window, "Title", PAD + 48, 8, 320, 30, FONT.title, C.text, TEXT_ALIGN_LEFT, "SESSION LOOT")
+    label(window, "Subtitle", PAD + 48, 36, 320, 20, FONT.small, C.muted, TEXT_ALIGN_LEFT, "Your loot and your group's loot, with prices")
+
+    button(window, "Close", WIDTH - PAD - 32, 16, 32, 32, "X", "secondary", function() SCENE_MANAGER:HideTopLevel(window) end)
+    self.settingsButton = button(window, "SettingsToggle", WIDTH - PAD - 32 - 8 - 92, 16, 92, 32, "Settings", "secondary", function()
+        self:ShowView(self.view == "settings" and "loot" or "settings")
+    end)
+    self.timer = label(window, "Timer", WIDTH - PAD - 32 - 8 - 92 - 8 - 130, 16, 130, 32, FONT.heading, C.text, TEXT_ALIGN_RIGHT, "00:00:00")
+    self.pill = rect(window, "Pill", WIDTH - PAD - 32 - 8 - 92 - 8 - 130 - 8 - 120, 20, 120, 24, C.card, C.warn)
+    self.pill.label = label(self.pill, "PillLabel", 0, 0, 120, 24, FONT.small, C.warn, TEXT_ALIGN_CENTER, "PAUSED")
+end
+
+function app:BuildMain(window)
+    local main = make(window, "Main", CT_CONTROL, 0, HEADER_H, WIDTH, HEIGHT - HEADER_H)
+    self.main = main
+
+    self.cards = {
+        mine = buildCard(main, "Mine", PAD, "MY LOOT", C.accent),
+        all = buildCard(main, "All", PAD + 295, "ALL LOOT (YOU AND YOUR GROUP)", C.gold),
+        shown = buildCard(main, "Shown", PAD + 590, "SHOWN WITH THE FILTERS", C.muted),
+    }
+
+    self.recordButton = button(main, "Record", PAD, 108, 150, 34, "Start", "primary", function()
+        self:SetRecording(not self.sv.recording)
+    end)
+    self.resetButton = button(main, "Reset", PAD + 158, 108, 170, 34, "Reset session", "ghost", function()
+        if self.confirmReset then
+            self:ResetSession()
+        else
+            self.confirmReset = true
+            self:Refresh()
+        end
+    end)
+    self.ttcStatus = label(main, "TTCStatus", PAD + CONTENT_W - 420, 108, 420, 34, FONT.small, C.muted, TEXT_ALIGN_RIGHT, "")
+
+    local searchBg = CreateControlFromVirtual(NAME .. "SearchBg", main, "ZO_EditBackdrop")
+    searchBg:SetAnchor(TOPLEFT, main, TOPLEFT, PAD, 154)
+    searchBg:SetDimensions(240, 32)
+    local search = CreateControlFromVirtual(NAME .. "Search", searchBg, "ZO_DefaultEditForBackdrop")
+    search:SetMaxInputChars(60)
+    search:SetMouseEnabled(true)
+    search:SetEditEnabled(true)
+    local hint = label(searchBg, "SearchHint", 8, 0, 224, 32, FONT.small, C.faint, TEXT_ALIGN_LEFT, "Search item or looter")
+    local function updateHint(c) hint:SetHidden((c:GetText() or "") ~= "") end
+    search:SetHandler("OnTextChanged", function(c)
+        self.query = c:GetText()
+        self.page = 1
+        updateHint(c)
+        self:Refresh()
+    end)
+    search:SetHandler("OnFocusGained", function() hint:SetHidden(true) end)
+    search:SetHandler("OnFocusLost", function(c) updateHint(c) end)
+    search:SetHandler("OnEscape", function(c) c:LoseFocus() end)
+    search:SetHandler("OnEnter", function(c) c:LoseFocus() end)
+    searchBg:SetMouseEnabled(true)
+    searchBg:SetHandler("OnMouseDown", function() search:TakeFocus() end)
+
+    self.ownerButton = button(main, "Owner", PAD + 248, 154, 190, 32, "", "chip", function() self:CycleOwner() end)
+    self.qualityButton = button(main, "Quality", PAD + 446, 154, 140, 32, "", "chip", function()
+        self.quality = (self.quality + 1) % 6
+        self.page = 1
+        self:Refresh()
+    end)
+    local priceSteps = { 0, 100, 1000, 10000, 100000 }
+    self.priceButton = button(main, "Price", PAD + 594, 154, 170, 32, "", "chip", function()
+        local index = 1
+        for i, price in ipairs(priceSteps) do if price == self.minPrice then index = i break end end
+        self.minPrice = priceSteps[index % #priceSteps + 1]
+        self.page = 1
+        self:Refresh()
+    end)
+    self.hiddenButton = button(main, "Unhide", PAD + 772, 154, 100, 32, "Unhide all", "chipOn", function()
+        self.hidden = {}
+        self:Refresh()
+    end)
+
+    -- Table
+    local headY = 198
+    rect(main, "TableHead", PAD, headY, CONTENT_W, 26, C.header, C.edge)
+    local function heading(name, x, w, align, text)
+        label(main, "Heading" .. name, PAD + x, headY, w, 26, FONT.small, C.muted, align, text)
+    end
+    heading("Item", 48, 260, TEXT_ALIGN_LEFT, "ITEM")
+    heading("Qty", 320, 44, TEXT_ALIGN_LEFT, "QTY")
+    heading("Looter", 372, 148, TEXT_ALIGN_LEFT, "LOOTER")
+    heading("Unit", 524, 92, TEXT_ALIGN_RIGHT, "TTC AVG")
+    heading("Value", 620, 100, TEXT_ALIGN_RIGHT, "VALUE")
+
+    self.rows = {}
+    for i = 1, ROWS do
+        local row = {}
+        row.base = make(main, "Row" .. i, CT_CONTROL, PAD, headY + 30 + (i - 1) * ROW_H, CONTENT_W, ROW_H - 2)
+        row.stripe = rect(row.base, "Stripe" .. i, 0, 0, CONTENT_W, ROW_H - 2, i % 2 == 0 and C.rowAlt or C.row)
+        row.icon = make(row.base, "Icon" .. i, CT_TEXTURE, 10, 4, 28, 28)
+        row.name = label(row.base, "Name" .. i, 48, 0, 266, ROW_H - 2, FONT.bold, C.text)
+        row.quantity = label(row.base, "Qty" .. i, 320, 0, 44, ROW_H - 2, FONT.body, C.text)
+        row.owner = label(row.base, "Looter" .. i, 372, 0, 148, ROW_H - 2, FONT.body, C.text)
+        row.unit = label(row.base, "Unit" .. i, 524, 0, 92, ROW_H - 2, FONT.body, C.muted, TEXT_ALIGN_RIGHT)
+        row.value = label(row.base, "Value" .. i, 620, 0, 100, ROW_H - 2, FONT.bold, C.gold, TEXT_ALIGN_RIGHT)
+        row.contact = button(row.base, "Whisper" .. i, 734, 5, 78, 26, "Whisper", "secondary", function() self:Contact(row.data) end)
+        row.hide = button(row.base, "Hide" .. i, 818, 5, 50, 26, "Hide", "ghost", function()
+            if row.data then
+                self.hidden[row.data.ownerKey] = true
+                self:Refresh()
+            end
+        end)
+        -- Hover the item for its tooltip.
+        row.tip = make(row.base, "Tip" .. i, CT_CONTROL, 0, 0, 316, ROW_H - 2)
+        row.tip:SetMouseEnabled(true)
+        row.tip:SetHandler("OnMouseEnter", function(c)
+            row.stripe:SetCenterColor(unpack(C.rowHover))
+            if row.data then
+                InitializeTooltip(ItemTooltip, c, TOPRIGHT, -4, 0, TOPLEFT)
+                ItemTooltip:SetLink(row.data.link)
+            end
+        end)
+        row.tip:SetHandler("OnMouseExit", function()
+            row.stripe:SetCenterColor(unpack(i % 2 == 0 and C.rowAlt or C.row))
+            ClearTooltip(ItemTooltip)
+        end)
+        self.rows[i] = row
+    end
+    self.emptyTitle = label(main, "EmptyTitle", PAD, headY + 90, CONTENT_W, 30, FONT.heading, C.text, TEXT_ALIGN_CENTER)
+    self.emptyHint = label(main, "EmptyHint", PAD + 80, headY + 124, CONTENT_W - 160, 24, FONT.body, C.muted, TEXT_ALIGN_CENTER)
+
+    local footY = headY + 30 + ROWS * ROW_H + 4
+    self.filterSummary = label(main, "FilterSummary", PAD, footY, 520, 30, FONT.body, C.muted)
+    self.prevButton = button(main, "Prev", PAD + CONTENT_W - 208, footY, 100, 30, "Previous", "secondary", function()
+        self.page = self.page - 1
+        self:Refresh()
+    end)
+    self.nextButton = button(main, "Next", PAD + CONTENT_W - 100, footY, 100, 30, "Next", "secondary", function()
+        self.page = self.page + 1
+        self:Refresh()
+    end)
+    label(main, "Footnote", PAD, footY + 36, CONTENT_W, 18, FONT.small, C.faint, TEXT_ALIGN_LEFT,
+        "Only loot reported by ESO is recorded. Prices are estimates; -- means TTC has no price.")
+end
+
+function app:BuildSettings(window)
+    local view = make(window, "SettingsView", CT_CONTROL, 0, HEADER_H, WIDTH, HEIGHT - HEADER_H)
+    view:SetHidden(true)
+    self.settingsView = view
+    label(view, "SettingsTitle", PAD, 14, 400, 30, FONT.heading, C.gold, TEXT_ALIGN_LEFT, "SETTINGS")
+    label(view, "SettingsHint", PAD + 120, 14, 500, 30, FONT.small, C.muted, TEXT_ALIGN_LEFT, "Changes apply right away and are saved for all your characters.")
+
+    self.settingsRows = {}
+    local y = 58
+    for index, row in ipairs(SETTINGS_ROWS) do
+        local card = rect(view, "SettingCard" .. index, PAD, y, CONTENT_W, 60, C.card, C.edge)
+        label(card, "SettingName" .. index, 18, 6, 560, 26, FONT.bold, C.text, TEXT_ALIGN_LEFT, row.name)
+        label(card, "SettingDesc" .. index, 18, 32, 600, 20, FONT.small, C.muted, TEXT_ALIGN_LEFT, row.desc)
+        local entry = { row = row }
+        if row.kind == "toggle" then
+            entry.toggle = button(card, "SettingToggle" .. index, CONTENT_W - 18 - 100, 15, 100, 30, "", "secondary", function()
+                self:SetSetting(row.key, not self:GetSetting(row))
+            end)
+        else
+            local function change(delta)
+                local value = math.max(row.min, math.min(row.max, self:GetSetting(row) + delta))
+                self:SetSetting(row.key, value)
+            end
+            entry.plus = button(card, "SettingPlus" .. index, CONTENT_W - 18 - 34, 15, 34, 30, "+", "secondary", function() change(row.step) end)
+            entry.value = label(card, "SettingValue" .. index, CONTENT_W - 18 - 34 - 76, 15, 72, 30, FONT.bold, C.gold, TEXT_ALIGN_CENTER)
+            entry.minus = button(card, "SettingMinus" .. index, CONTENT_W - 18 - 34 - 76 - 38, 15, 34, 30, "-", "secondary", function() change(-row.step) end)
+        end
+        self.settingsRows[index] = entry
+        y = y + 68
+    end
+
+    local card = rect(view, "SettingCardPos", PAD, y, CONTENT_W, 60, C.card, C.edge)
+    label(card, "SettingNamePos", 18, 6, 560, 26, FONT.bold, C.text, TEXT_ALIGN_LEFT, "Loot button position")
+    label(card, "SettingDescPos", 18, 32, 600, 20, FONT.small, C.muted, TEXT_ALIGN_LEFT, "Lost the button? Put it back at the right edge of the screen.")
+    button(card, "SettingPos", CONTENT_W - 18 - 100, 15, 100, 30, "Reset", "secondary", function() self:ResetLauncherPosition() end)
+    y = y + 76
+    label(view, "SettingsNote", PAD, y, CONTENT_W, 40, FONT.small, C.faint, TEXT_ALIGN_LEFT,
+        "Chat commands: /sloot opens or closes the window, /sloot settings opens this page, /sloot icon shows or hides the loot button.")
+end
+
+function app:BuildLauncher()
+    local launcher = WINDOW_MANAGER:CreateTopLevelWindow(NAME .. "Launcher")
+    self.launcher = launcher
+    launcher:SetDimensions(54, 54)
+    launcher:SetMouseEnabled(true)
+    launcher:SetMovable(true)
+    launcher:SetClampedToScreen(true)
+    local pos = self.sv.launcherPos
+    if pos then
+        launcher:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, pos.x, pos.y)
+    else
+        launcher:SetAnchor(RIGHT, GuiRoot, RIGHT, -40, -160)
+    end
+    local frame = rect(launcher, "LauncherFrame", 0, 0, 54, 54, C.header, C.accent)
+    frame:SetAnchorFill(launcher)
+    local icon = make(launcher, "LauncherIcon", CT_TEXTURE, 9, 9, 36, 36)
+    icon:SetTexture(ICON)
+    icon:SetColor(unpack(C.accent))
+    self.launcherDot = make(launcher, "LauncherDot", CT_TEXTURE, 38, 4, 12, 12)
+    self.launcherDot:SetColor(unpack(C.warn))
+
+    launcher:SetHandler("OnMoveStop", function(c)
+        self.sv.launcherPos = { x = c:GetLeft(), y = c:GetTop() }
+    end)
+    launcher:SetHandler("OnMouseEnter", function(c)
+        frame:SetCenterColor(unpack(C.cardHover))
+        local total, count, unpriced = M.Summarize(self.sv.entries, priceProvider)
+        local state = self.sv.recording and "Recording" or "Paused"
+        InitializeTooltip(InformationTooltip, c, LEFT, -6, 0)
+        SetTooltipText(InformationTooltip, "Session Loot  -  " .. state .. "\n" .. money(total, unpriced) .. ", " ..
+            plural(count, "item") .. "\n|c9AA3A8Click to open, drag to move.|r")
+    end)
+    launcher:SetHandler("OnMouseExit", function()
+        frame:SetCenterColor(unpack(C.header))
+        ClearTooltip(InformationTooltip)
+    end)
+    launcher:SetHandler("OnMouseUp", function(_, mouseButton, upInside)
+        if upInside and mouseButton == MOUSE_BUTTON_INDEX_LEFT then self:Toggle() end
+    end)
+
+    if ZO_HUDFadeSceneFragment and HUD_SCENE and HUD_UI_SCENE then
+        self.launcherFragment = ZO_HUDFadeSceneFragment:New(launcher)
+        HUD_SCENE:AddFragment(self.launcherFragment)
+        HUD_UI_SCENE:AddFragment(self.launcherFragment)
+    end
 end
 
 function app:CreateUI()
-    local w, h = 1040, 660
     local window = WINDOW_MANAGER:CreateTopLevelWindow(NAME .. "Window")
     self.window = window
-    window:SetDimensions(w, h)
-    window:SetAnchor(CENTER, GuiRoot, CENTER, 0, 0)
+    window:SetDimensions(WIDTH, HEIGHT)
+    local pos = self.sv.windowPos
+    if pos then
+        window:SetAnchor(TOPLEFT, GuiRoot, TOPLEFT, pos.x, pos.y)
+    else
+        window:SetAnchor(CENTER, GuiRoot, CENTER, 0, 0)
+    end
     window:SetClampedToScreen(true)
     window:SetMovable(true)
     window:SetMouseEnabled(true)
     window:SetDrawTier(DT_HIGH)
     window:SetDrawLayer(DL_OVERLAY)
     window:SetHidden(true)
-    local bg = control(window, "Background", CT_BACKDROP, 0, 0, w, h)
-    bg:SetCenterColor(0.035, 0.06, 0.075, 0.98)
-    bg:SetEdgeColor(0.32, 0.73, 0.66, 1)
-    label(window, "Title", 24, 16, 460, 36, "ZoFontWinH1", "SESSION LOOT")
-    self.recordState = label(window, "State", 25, 55, 180, 22)
-    self.ttcStatus = label(window, "TTCStatus", 200, 55, 530, 22)
-    self.timer = label(window, "Timer", 760, 53, 200, 24, "ZoFontGameBold")
-    button(window, "Close", 977, 15, 40, 30, "X", function() SCENE_MANAGER:HideTopLevel(window) end)
-    self.recordButton = button(window, "Record", 25, 83, 145, 30, "", function()
-        local now = GetTimeStamp()
-        if self.sv.recording then
-            self.sv.elapsedSeconds = M.Elapsed(self.sv.elapsedSeconds, self.sv.startedAt, now)
-            self.sv.startedAt = nil
-            self.sv.recording = false
-        else
-            self.sv.startedAt = now
-            self.sv.recording = true
-        end
-        self.confirmReset = false
-        self:Refresh()
+    window:SetHandler("OnMoveStop", function(c)
+        self.sv.windowPos = { x = c:GetLeft(), y = c:GetTop() }
     end)
-    self.resetButton = button(window, "Reset", 178, 83, 140, 30, "", function()
-        if self.confirmReset then
-            self.sv.entries = {}
-            self.sv.recording = false
-            self.sv.elapsedSeconds = 0
-            self.sv.startedAt = nil
-            self.hidden, self.owner, self.page = {}, "all", 1
-            self.confirmReset = false
-            say("Session reset and paused. Press Start / Resume to record.")
-        else
-            self.confirmReset = true
-            say("Click Confirm reset to clear this session, or Pause / Start to cancel.")
-        end
-        self:Refresh()
-    end)
-    self.linkButton = button(window, "Link", 326, 83, 210, 30, "", function()
-        self.sv.linkInWhisper = not self.sv.linkInWhisper
-        self:Refresh()
-    end)
-    self.summary = label(window, "Summary", 25, 125, 990, 25, "ZoFontGame")
-    local searchBg = CreateControlFromVirtual(NAME .. "SearchBg", window, "ZO_EditBackdrop")
-    searchBg:SetAnchor(TOPLEFT, window, TOPLEFT, 25, 160)
-    searchBg:SetDimensions(230, 30)
-    local search = CreateControlFromVirtual(NAME .. "Search", searchBg, "ZO_DefaultEditForBackdrop")
-    search:SetMaxInputChars(60)
-    search:SetMouseEnabled(true)
-    search:SetEditEnabled(true)
-    search:SetHandler("OnTextChanged", function(c) self.query = c:GetText() self.page = 1 self:Refresh() end)
-    search:SetHandler("OnEscape", function(c) c:LoseFocus() end)
-    search:SetHandler("OnEnter", function(c) c:LoseFocus() end)
-    searchBg:SetMouseEnabled(true)
-    searchBg:SetHandler("OnMouseDown", function() search:TakeFocus() end)
-    self.ownerButton = button(window, "Owner", 262, 160, 205, 30, "", function() self:CycleOwner() end)
-    self.qualityButton = button(window, "Quality", 474, 160, 150, 30, "", function()
-        self.quality = (self.quality + 1) % 6 self.page = 1 self:Refresh()
-    end)
-    local priceSteps = { 0, 100, 1000, 10000, 100000 }
-    self.priceButton = button(window, "Price", 631, 160, 145, 30, "", function()
-        local index = 1
-        for i, price in ipairs(priceSteps) do if price == self.minPrice then index = i break end end
-        self.minPrice = priceSteps[index % #priceSteps + 1] self.page = 1 self:Refresh()
-    end)
-    self.hiddenButton = button(window, "Unhide", 783, 160, 140, 30, "", function()
-        self.hidden = {} self:Refresh()
-    end)
-    label(window, "SearchHint", 27, 194, 400, 20, "ZoFontGameSmall", "Search item or looter  |  Hide removes a looter from view")
-    local headings = { { "Item", 35 }, { "Qty", 355 }, { "Looter", 410 }, { "TTC avg", 600 }, { "Value", 710 } }
-    for i, heading in ipairs(headings) do
-        label(window, "Heading" .. i, heading[2], 220, 110, 22, "ZoFontGameBold", heading[1])
-    end
-    self.rows = {}
-    for i = 1, ROWS do
-        local row = {}
-        row.base = control(window, "Row" .. i, CT_CONTROL, 25, 244 + (i - 1) * 35, 990, 34)
-        local stripe = control(row.base, "Stripe" .. i, CT_BACKDROP, 0, 0, 990, 33)
-        stripe:SetCenterColor(0.12, 0.2, 0.22, i % 2 == 0 and 0.55 or 0.25)
-        stripe:SetEdgeColor(0, 0, 0, 0)
-        row.name = label(row.base, "Name" .. i, 10, 7, 310, 22)
-        row.name:SetMouseEnabled(true)
-        row.name:SetHandler("OnMouseEnter", function(c)
-            if row.data then
-                InitializeTooltip(ItemTooltip, c, TOPRIGHT, 0, 0, TOPLEFT)
-                ItemTooltip:SetLink(row.data.link)
-            end
-        end)
-        row.name:SetHandler("OnMouseExit", function() ClearTooltip(ItemTooltip) end)
-        row.quantity = label(row.base, "Qty" .. i, 330, 7, 50, 22)
-        row.owner = label(row.base, "Looter" .. i, 385, 7, 185, 22)
-        row.unit = label(row.base, "Unit" .. i, 575, 7, 105, 22)
-        row.value = label(row.base, "Value" .. i, 685, 7, 110, 22)
-        row.contact = button(row.base, "Whisper" .. i, 800, 2, 100, 29, "Whisper", function() self:Contact(row.data) end)
-        row.hide = button(row.base, "Hide" .. i, 905, 2, 80, 29, "Hide", function()
-            if row.data then self.hidden[row.data.ownerKey] = true self:Refresh() end
-        end)
-        self.rows[i] = row
-    end
-    self.filterSummary = label(window, "FilterSummary", 25, 573, 720, 25)
-    button(window, "Prev", 740, 570, 125, 30, "Previous", function() self.page = self.page - 1 self:Refresh() end)
-    button(window, "Next", 875, 570, 125, 30, "Next", function() self.page = self.page + 1 self:Refresh() end)
-    label(window, "Footnote", 25, 615, 990, 24, "ZoFontGameSmall",
-        "Only loot reported by ESO is recorded. Prices are estimates; -- means TTC has no price.")
+    rect(window, "Background", 0, 0, WIDTH, HEIGHT, C.window, C.accent):SetAnchorFill(window)
+
+    self:BuildHeader(window)
+    self:BuildMain(window)
+    self:BuildSettings(window)
+    self:BuildLauncher()
     SCENE_MANAGER:RegisterTopLevel(window, false)
+    self:ApplySettings()
+end
+
+function app:Open(view)
+    self:ShowView(view or "loot")
+    if self.window:IsHidden() then
+        raiseTooltips()
+        self:Refresh()
+        SCENE_MANAGER:ShowTopLevel(self.window)
+    end
 end
 
 function app:Toggle()
     if self.window:IsHidden() then
-        self:Refresh()
-        SCENE_MANAGER:ShowTopLevel(self.window)
+        self:Open("loot")
     else
         SCENE_MANAGER:HideTopLevel(self.window)
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- Optional LibAddonMenu panel (same options as the Settings page)
+-- ---------------------------------------------------------------------------
+function app:RegisterPanel()
+    local lam = LibAddonMenu2
+    if not lam then return end
+    local panelName = NAME .. "Settings"
+    lam:RegisterAddonPanel(panelName, {
+        type = "panel", name = "Session Loot", displayName = "Session Loot",
+        author = "Deal Radar contributors", version = VERSION,
+    })
+    local options = {}
+    for _, row in ipairs(SETTINGS_ROWS) do
+        if row.kind == "toggle" then
+            options[#options + 1] = {
+                type = "checkbox", name = row.name, tooltip = row.desc, default = row.key ~= "autoStart" or false,
+                getFunc = function() return self:GetSetting(row) end,
+                setFunc = function(value) self:SetSetting(row.key, value) end,
+            }
+        else
+            options[#options + 1] = {
+                type = "slider", name = row.name .. " (%)", tooltip = row.desc,
+                min = row.min, max = row.max, step = row.step, default = 100,
+                getFunc = function() return self:GetSetting(row) end,
+                setFunc = function(value) self:SetSetting(row.key, value) end,
+            }
+        end
+    end
+    lam:RegisterOptionControls(panelName, options)
+end
+
 local function loaded(_, addon)
     if addon ~= NAME then return end
     EVENT_MANAGER:UnregisterForEvent(NAME, EVENT_ADD_ON_LOADED)
-    app.sv = ZO_SavedVars:NewAccountWide("SessionLootSavedVariables", 1, nil,
-        { recording = false, linkInWhisper = true, entries = {}, elapsedSeconds = 0 })
+    app.sv = ZO_SavedVars:NewAccountWide("SessionLootSavedVariables", 1, nil, {
+        recording = false, linkInWhisper = true, entries = {}, elapsedSeconds = 0,
+        settings = { showIcon = true, autoStart = false, scale = 100, opacity = 100 },
+    })
+    if app.sv.settings.autoStart and not app.sv.recording then
+        app.sv.startedAt = GetTimeStamp()
+        app.sv.recording = true
+    end
     if app.sv.recording and not app.sv.startedAt then app.sv.startedAt = GetTimeStamp() end
     app:CreateUI()
+    app:RegisterPanel()
     EVENT_MANAGER:RegisterForUpdate(NAME .. "Timer", 1000, function()
         if not app.window:IsHidden() then app:RefreshTimer() end
     end)
     EVENT_MANAGER:RegisterForEvent(NAME, EVENT_LOOT_RECEIVED, function(_, receivedBy, link, quantity, _, lootType, isSelf)
         app:Record(receivedBy, link, quantity, lootType, isSelf)
     end)
-    SLASH_COMMANDS["/sessionloot"] = function() app:Toggle() end
+    SLASH_COMMANDS["/sessionloot"] = function(args)
+        local command = string.lower(args or "")
+        if command == "settings" then
+            app:Open("settings")
+        elseif command == "icon" then
+            app:SetSetting("showIcon", not app.sv.settings.showIcon)
+            say(app.sv.settings.showIcon and "Loot button shown." or "Loot button hidden. Type /sloot icon to show it again.")
+        else
+            app:Toggle()
+        end
+    end
     SLASH_COMMANDS["/sloot"] = SLASH_COMMANDS["/sessionloot"]
 end
 EVENT_MANAGER:RegisterForEvent(NAME, EVENT_ADD_ON_LOADED, loaded)

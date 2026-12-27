@@ -4,18 +4,34 @@ A separate ESO add-on for recording your own loot and the group loot events the 
 
 ## Install and start
 
-Copy the `SessionLoot` folder into `Documents\Elder Scrolls Online\live\AddOns\`. Install Tamriel Trade Centre and keep its price data up to date if you want prices; the tracker works without TTC, but prices will be unknown. Enable the add-on in ESO, type `/sessionloot` (or `/sloot`) and press **Start / Resume**. A new install starts paused.
+**Easiest:** double-click `Install.bat` in this folder. It finds your Documents folder and copies the add-on into `Documents\Elder Scrolls Online\live\AddOns\SessionLoot`. Manual install: copy the `SessionLoot` folder there yourself.
 
-**Pause** stops recording without clearing the session. **Reset session** requires a second click and clears the local session and pauses recording; press **Start / Resume** to start a new one. The session and recording state persist across UI reloads and logouts.
+Then enable **Session Loot** in the ESO Add-Ons menu (or type `/reloadui` if you are already in game). Install Tamriel Trade Centre and keep its price data up to date if you want prices; the tracker works without TTC, but prices will be unknown.
+
+Click the round **loot button** at the right edge of the screen (drag it anywhere), or type `/sloot` (or `/sessionloot`), then press **Start**. A new install starts paused. The button has a green dot while recording and an amber dot while paused; hover it for a summary.
+
+**Pause** stops recording without clearing the session. **Reset session** requires a second click and clears the local session and pauses recording; press **Start** to start a new one. The session and recording state persist across UI reloads and logouts.
 
 The session timer counts elapsed wall-clock time while recording is on and stops while paused. It continues across reloads and while logged out, so pause before logging out if you want to exclude that time. Reset clears the timer.
 
+## Settings
+
+Press **Settings** in the window header (or type `/sloot settings`). Changes apply immediately.
+
+- **Show the loot button**: hide or show the screen button. `/sloot icon` does the same from chat.
+- **Start recording at login**: resume recording automatically, so you never forget to press Start.
+- **Item link in whispers**: whispers mention the item, or open empty.
+- **Window size** (70-130%) and **Window opacity** (50-100%).
+- **Loot button position**: put the button back at the screen edge if you lose it.
+
+If LibAddonMenu-2.0 is installed, the same options are also in the game's Settings > Add-Ons > Session Loot.
+
 ## Using the window
 
-- Search by item or looter, cycle the looter selector through everyone, yourself, the team, or an individual, and use the minimum quality and unit-price filters. Use Previous/Next for more results. Hover an item for its tooltip.
+- Search by item or looter, use the **Looter**, **Quality** and **Min price** chips (click to cycle), and use Previous/Next for more results. Hover an item for its tooltip.
 - **Hide** hides a teammate's rows locally; **Unhide all** restores them. It does not delete their loot or change the overall totals.
-- **Whisper** opens an unsent message to a looter. Toggle **Whisper: item link** to include the item link or open an empty whisper. Review and send the message yourself.
-- **My loot** and **All** are totals for the full session; **Shown** is the filtered total. All use TTC's average unit price multiplied by quantity. Unpriced quantities are shown separately and excluded, not treated as known zero-value items. Prices are estimates from the local TTC data and can be stale or missing; bound items are not necessarily saleable.
+- **Whisper** opens an unsent message to a looter. Review and send the message yourself.
+- **My loot** and **All loot** are totals for the full session; **Shown** is the filtered total. All use TTC's average unit price multiplied by quantity. Unpriced quantities are shown separately and excluded, not treated as known zero-value items; `--` means no price is known. Prices are estimates from the local TTC data and can be stale or missing; bound items are not necessarily saleable.
 
 ## Important limitations
 
