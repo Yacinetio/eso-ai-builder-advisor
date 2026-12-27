@@ -1,5 +1,7 @@
 # AI Build Advisor for The Elder Scrolls Online
 
+Also included: [Session Loot](addon/SessionLoot/README.md), a separate add-on for tracking loot sessions and visible group loot.
+
 Review your character in game and ask an AI how to improve it for your goal.
 
 1. Press **Connect AI** in the addon. Your browser opens the provider's sign-in page (OpenRouter OAuth PKCE). The addon then shows **Connected**.
