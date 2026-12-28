@@ -71,6 +71,29 @@ function M.Sort(entries, key, desc, prices)
     return list
 end
 
+-- Sums identical items per looter into one row; the row keeps the newest time.
+function M.Stack(entries)
+    local stacks, byKey = {}, {}
+    for _, entry in ipairs(entries) do
+        local key = entry.link .. "\n" .. tostring(entry.ownerKey)
+        local stack = byKey[key]
+        if stack then
+            stack.quantity = stack.quantity + entry.quantity
+            stack.drops = stack.drops + 1
+            if (entry.time or 0) > (stack.time or 0) then stack.time = entry.time end
+        else
+            stack = {
+                link = entry.link, name = entry.name, quality = entry.quality, owner = entry.owner,
+                ownerKey = entry.ownerKey, isSelf = entry.isSelf, quantity = entry.quantity,
+                time = entry.time, drops = 1,
+            }
+            byKey[key] = stack
+            stacks[#stacks + 1] = stack
+        end
+    end
+    return stacks
+end
+
 -- Newest run first; the oldest runs fall off once the limit is reached.
 function M.Archive(history, run, limit)
     table.insert(history, 1, run)

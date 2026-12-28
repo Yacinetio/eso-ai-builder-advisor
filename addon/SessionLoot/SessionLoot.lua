@@ -11,7 +11,7 @@ local ROW_H = 30
 local HIST_ROWS, HIST_ROW_H = 11, 42
 local HISTORY_LIMIT = 25
 local ICON = "/esoui/art/mainmenu/menubar_inventory_up.dds"
-local VERSION = "0.3.0"
+local VERSION = "0.4.0"
 
 local app = {
     scroll = 0, histScroll = 0, sortKey = "time", sortDesc = true,
@@ -286,17 +286,27 @@ function app:SaveRun()
     }, HISTORY_LIMIT)
 end
 
-function app:ResetSession()
+-- Ends the session and keeps it in History; Reset throws it away instead.
+function app:StopSession()
     local saved = #self.sv.entries > 0
     if saved then self:SaveRun() end
+    self:ClearSession()
+    say(saved and "Session stopped and saved to History. Press Start to record a new one."
+        or "Session stopped. Press Start to record a new one.")
+end
+
+function app:ResetSession()
+    self:ClearSession()
+    say("Session discarded. Press Start to record a new one.")
+end
+
+function app:ClearSession()
     self.sv.entries = {}
     self.sv.recording = false
     self.sv.elapsedSeconds = 0
     self.sv.startedAt = nil
     self.hidden, self.owner, self.scroll = {}, "all", 0
     self.confirmReset = false
-    say(saved and "Session saved to History, then reset and paused. Press Start to record a new one."
-        or "Session reset and paused. Press Start to record a new one.")
     self:Refresh()
 end
 
@@ -362,12 +372,38 @@ function app:OwnerChoices()
     return choices
 end
 
-function app:CycleOwner()
-    local choices, index = self:OwnerChoices(), 1
-    for i, choice in ipairs(choices) do if choice.id == self.owner then index = i break end end
-    self.owner = choices[index % #choices + 1].id
+function app:SetOwner(id)
+    self.owner = id
     self.scroll = 0
+    self:CloseOwnerMenu()
     self:Refresh()
+end
+
+function app:CloseOwnerMenu()
+    if self.ownerMenu then
+        self.ownerMenu:SetHidden(true)
+        self.ownerCatcher:SetHidden(true)
+    end
+end
+
+-- The looter drop-down: Everyone, Only me, Team only, then each teammate.
+function app:ToggleOwnerMenu()
+    if not self.ownerMenu:IsHidden() then
+        self:CloseOwnerMenu()
+        return
+    end
+    local choices = self:OwnerChoices()
+    for i, option in ipairs(self.ownerOptions) do
+        local choice = choices[i]
+        option:SetHidden(choice == nil)
+        if choice then
+            option.choice = choice.id
+            setButton(option, choice.text, choice.id == self.owner and "chipOn" or "secondary")
+        end
+    end
+    self.ownerMenu:SetDimensions(220, 8 + #choices * 30)
+    self.ownerCatcher:SetHidden(false)
+    self.ownerMenu:SetHidden(false)
 end
 
 -- ---------------------------------------------------------------------------
@@ -438,6 +474,7 @@ end
 
 function app:ShowView(view)
     self.view = view
+    self:CloseOwnerMenu()
     self.main:SetHidden(view ~= "loot")
     self.settingsView:SetHidden(view ~= "settings")
     self.historyView:SetHidden(view ~= "history")
@@ -529,7 +566,9 @@ function app:Refresh()
     local mine = {}
     for _, entry in ipairs(entries) do if entry.isSelf then mine[#mine + 1] = entry end end
     local myTotal, myCount, myUnpriced = M.Summarize(mine, priceProvider, prices)
-    local filtered = M.Sort(M.Filter(entries, self, prices), self.sortKey, self.sortDesc, prices)
+    local filtered = M.Filter(entries, self, prices)
+    if self.sv.stack then filtered = M.Stack(filtered) end
+    filtered = M.Sort(filtered, self.sortKey, self.sortDesc, prices)
     local filteredTotal, filteredCount, filteredUnpriced = M.Summarize(filtered, priceProvider, prices)
     self.filtered, self.prices = filtered, prices
 
@@ -540,21 +579,24 @@ function app:Refresh()
     local elapsed = self:RefreshTimer()
     setButton(self.recordButton, recording and "Pause" or (elapsed > 0 and "Resume" or "Start"),
         recording and "secondary" or "primary", not viewing)
-    setButton(self.resetButton, self.confirmReset and "Click again to reset" or "Reset session",
+    setButton(self.stopButton, nil, nil, not viewing and (recording or elapsed > 0 or #entries > 0))
+    setButton(self.resetButton, self.confirmReset and "Click again to discard" or "Discard session",
         self.confirmReset and "danger" or "ghost", not viewing)
     self.liveButton:SetHidden(not viewing)
 
+    local noun = sv.stack and "stack" or "drop"
     local function sub(items, missing)
         return plural(items, "item") .. (missing > 0 and ("  -  " .. missing .. " unpriced") or "")
     end
     setCard(self.cards.mine, money(myTotal, myUnpriced), sub(myCount, myUnpriced))
     setCard(self.cards.all, money(total, unpriced), sub(count, unpriced))
     setCard(self.cards.shown, money(filteredTotal, filteredUnpriced),
-        plural(#filtered, "drop") .. ", " .. plural(filteredCount, "item") .. (filteredUnpriced > 0 and ("  -  " .. filteredUnpriced .. " unpriced") or ""))
+        plural(#filtered, noun) .. ", " .. plural(filteredCount, "item") .. (filteredUnpriced > 0 and ("  -  " .. filteredUnpriced .. " unpriced") or ""))
 
     local ownerText = "Everyone"
     for _, choice in ipairs(self:OwnerChoices()) do if choice.id == self.owner then ownerText = choice.text break end end
-    setButton(self.ownerButton, "Looter: " .. ownerText, self.owner ~= "all" and "chipOn" or "chip")
+    setButton(self.ownerButton, "Looter: " .. ownerText .. "  v", self.owner ~= "all" and "chipOn" or "chip")
+    setButton(self.stackButton, "Stack items: " .. (sv.stack and "On" or "Off"), sv.stack and "chipOn" or "chip")
     local qualities = { [0] = "Any", "White+", "Green+", "Blue+", "Purple+", "Gold+" }
     setButton(self.qualityButton, "Quality: " .. qualities[self.quality], self.quality > 0 and "chipOn" or "chip")
     setButton(self.priceButton, "Min price: " .. (self.minPrice == 0 and "Any" or gold(self.minPrice)), self.minPrice > 0 and "chipOn" or "chip")
@@ -578,8 +620,9 @@ function app:RenderRows()
     local filtered, prices = self.filtered or {}, self.prices or {}
     self.scroll = math.max(0, math.min(self.scroll, math.max(0, #filtered - ROWS)))
     local last = math.min(#filtered, self.scroll + ROWS)
-    self.filterSummary:SetText(#filtered == 0 and "No drops shown" or
-        ("Showing " .. (self.scroll + 1) .. " - " .. last .. " of " .. plural(#filtered, "drop")))
+    local noun = self.sv.stack and "stack" or "drop"
+    self.filterSummary:SetText(#filtered == 0 and ("No " .. noun .. "s shown") or
+        ("Showing " .. (self.scroll + 1) .. " - " .. last .. " of " .. plural(#filtered, noun)))
     self.bar:Update(#filtered, ROWS, self.scroll)
 
     self.emptyTitle:SetHidden(#filtered > 0)
@@ -673,7 +716,10 @@ function app:BuildMain(window)
     self.recordButton = button(main, "Record", PAD, 108, 150, 34, "Start", "primary", function()
         self:SetRecording(not self.sv.recording)
     end)
-    self.resetButton = button(main, "Reset", PAD + 158, 108, 170, 34, "Reset session", "ghost", function()
+    self.stopButton = button(main, "Stop", PAD + 158, 108, 100, 34, "Stop", "secondary", function()
+        self:StopSession()
+    end)
+    self.resetButton = button(main, "Reset", PAD + 266, 108, 190, 34, "Discard session", "ghost", function()
         if self.confirmReset then
             self:ResetSession()
         else
@@ -681,11 +727,11 @@ function app:BuildMain(window)
             self:Refresh()
         end
     end)
-    self.liveButton = button(main, "Live", PAD + 340, 108, 210, 34, "Back to live session", "chipOn", function()
+    self.liveButton = button(main, "Live", PAD + 466, 108, 210, 34, "Back to live session", "chipOn", function()
         self:LeaveRun()
     end)
     self.liveButton:SetHidden(true)
-    self.ttcStatus = label(main, "TTCStatus", PAD + CONTENT_W - 460, 108, 460, 34, FONT.small, C.muted, TEXT_ALIGN_RIGHT, "")
+    self.ttcStatus = label(main, "TTCStatus", PAD + CONTENT_W - 420, 108, 420, 34, FONT.small, C.muted, TEXT_ALIGN_RIGHT, "")
 
     local searchBg = CreateControlFromVirtual(NAME .. "SearchBg", main, "ZO_EditBackdrop")
     searchBg:SetAnchor(TOPLEFT, main, TOPLEFT, PAD, 154)
@@ -709,7 +755,7 @@ function app:BuildMain(window)
     searchBg:SetMouseEnabled(true)
     searchBg:SetHandler("OnMouseDown", function() search:TakeFocus() end)
 
-    self.ownerButton = button(main, "Owner", PAD + 292, 154, 220, 32, "", "chip", function() self:CycleOwner() end)
+    self.ownerButton = button(main, "Owner", PAD + 292, 154, 220, 32, "", "chip", function() self:ToggleOwnerMenu() end)
     self.qualityButton = button(main, "Quality", PAD + 522, 154, 160, 32, "", "chip", function()
         self.quality = (self.quality + 1) % 6
         self.scroll = 0
@@ -723,7 +769,12 @@ function app:BuildMain(window)
         self.scroll = 0
         self:Refresh()
     end)
-    self.hiddenButton = button(main, "Unhide", PAD + 892, 154, 110, 32, "Unhide all", "chipOn", function()
+    self.stackButton = button(main, "Stack", PAD + 892, 154, 130, 32, "", "chip", function()
+        self.sv.stack = not self.sv.stack
+        self.scroll = 0
+        self:Refresh()
+    end)
+    self.hiddenButton = button(main, "Unhide", PAD + 1030, 154, 106, 32, "Unhide all", "chipOn", function()
         self.hidden = {}
         self:Refresh()
     end)
@@ -805,6 +856,21 @@ function app:BuildMain(window)
         "Scroll with the mouse wheel or the bar. Click a column title to sort.")
     label(main, "Footnote", PAD, footY + 32, CONTENT_W, 18, FONT.small, C.faint, TEXT_ALIGN_LEFT,
         "Only loot reported by ESO is recorded. Prices are estimates; -- means TTC has no price.")
+
+    -- The looter drop-down is created last so it draws above the table.
+    self.ownerCatcher = hitArea(main, "OwnerCatcher")
+    self.ownerCatcher:SetHandler("OnMouseUp", function() self:CloseOwnerMenu() end)
+    self.ownerCatcher:SetHidden(true)
+    self.ownerMenu = rect(main, "OwnerMenu", PAD + 292, 188, 220, 8 + 30, C.card, C.accent)
+    self.ownerMenu:SetHidden(true)
+    self.ownerOptions = {}
+    for i = 1, 16 do
+        self.ownerOptions[i] = button(self.ownerMenu, "OwnerOpt" .. i, 4, 4 + (i - 1) * 30, 212, 28, "", "secondary", function()
+            local option = self.ownerOptions[i]
+            if option.choice then self:SetOwner(option.choice) end
+        end)
+        self.ownerOptions[i]:SetHidden(true)
+    end
 end
 
 function app:BuildHistory(window)
@@ -1038,7 +1104,7 @@ local function loaded(_, addon)
     if addon ~= NAME then return end
     EVENT_MANAGER:UnregisterForEvent(NAME, EVENT_ADD_ON_LOADED)
     app.sv = ZO_SavedVars:NewAccountWide("SessionLootSavedVariables", 1, nil, {
-        recording = false, linkInWhisper = true, entries = {}, elapsedSeconds = 0, history = {},
+        recording = false, linkInWhisper = true, stack = false, entries = {}, elapsedSeconds = 0, history = {},
         settings = { showIcon = true, autoStart = false, scale = 100, opacity = 100 },
     })
     app.sv.history = app.sv.history or {}

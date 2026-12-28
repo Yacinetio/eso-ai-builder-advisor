@@ -182,9 +182,26 @@ assert(not controls.SessionLootUnhide.hidden, "unhide chip appears")
 click("Unhide")
 assert(text("Looter1") == "@friend" and controls.SessionLootUnhide.hidden, "unhide")
 click("Owner")
-assert(caption("Owner") == "Looter: Only me" and text("Looter1") == "@me", "only me filter")
+assert(not controls.SessionLootOwnerMenu.hidden and not controls.SessionLootOwnerCatcherHit.hidden, "dropdown opens")
+assert(caption("OwnerOpt1") == "Everyone" and caption("OwnerOpt2") == "Only me" and caption("OwnerOpt3") == "Team only")
+assert(caption("OwnerOpt4") == "@friend" and controls.SessionLootOwnerOpt5.hidden, "dropdown lists the players")
+click("OwnerOpt2")
+assert(controls.SessionLootOwnerMenu.hidden and controls.SessionLootOwnerCatcherHit.hidden, "dropdown closes")
+assert(caption("Owner") == "Looter: Only me  v" and text("Looter1") == "@me", "only me filter")
 click("Owner")
+click("OwnerOpt3")
 assert(text("Looter1") == "@friend" and controls.SessionLootRow3.hidden, "team filter")
+click("Owner")
+click("OwnerOpt4")
+assert(caption("Owner") == "Looter: @friend  v" and text("Looter1") == "@friend", "one player")
+click("Owner")
+controls.SessionLootOwnerCatcherHit.handlers.OnMouseUp(controls.SessionLootOwnerCatcherHit, MOUSE_BUTTON_INDEX_LEFT, true)
+assert(controls.SessionLootOwnerMenu.hidden and app.owner == app.owner and caption("Owner") == "Looter: @friend  v", "click outside closes")
+click("Owner")
+click("OwnerOpt1")
+assert(app.owner == "all")
+click("Owner")
+click("OwnerOpt3")
 controls.SessionLootSearch.text = "wax"
 controls.SessionLootSearch.handlers.OnTextChanged(controls.SessionLootSearch)
 assert(text("Name1") == "Wax" and controls.SessionLootRow2.hidden, "search filter")
@@ -204,19 +221,22 @@ assert(caption("Quality") == "Quality: White+")
 controls.SessionLootTip1.handlers.OnMouseEnter(controls.SessionLootTip1)
 assert(#tooltips == 1 and tooltips[1] == ItemTooltip, "item tooltip")
 
--- Reset saves the session in the history
+-- Stop saves the session in the history
+assert(controls.SessionLootStop.enabled, "stop is available with loot")
 click("Reset")
-assert(#app.sv.entries == 3, "reset asks for confirmation")
-assert(caption("Reset") == "Click again to reset")
-local savedEntries = app.sv.entries
-click("Reset")
-assert(#app.sv.entries == 0 and not app.sv.recording, "reset clears and pauses")
-assert(text("Timer") == "00:00:00", "reset clears timer")
+assert(#app.sv.entries == 3, "discard asks for confirmation")
+assert(caption("Reset") == "Click again to discard")
+click("Stop")
+assert(caption("Reset") == "Discard session" and #app.sv.history == 1, "stop saved and cleared the confirm")
+local savedEntries = app.sv.history[1].entries
+assert(#app.sv.entries == 0 and not app.sv.recording, "stop clears and pauses")
+assert(text("Timer") == "00:00:00", "stop clears timer")
+assert(controls.SessionLootStop.enabled == false, "stop is disabled when idle")
 assert(controls.SessionLootLauncherDot.color[1] > 0.8, "launcher dot is amber while paused")
-assert(#app.sv.history == 1 and app.sv.history[1].entries == savedEntries, "reset saves the run")
+assert(#savedEntries == 3, "stop saves the run")
 assert(app.sv.history[1].drops == 3 and app.sv.history[1].items == 9 and app.sv.history[1].total == 502.5)
 app.minPrice, app.quality = 0, 0
-app:ResetSession()
+app:StopSession()
 assert(#app.sv.history == 1, "an empty session is not saved")
 
 -- History page
@@ -238,7 +258,7 @@ assert(app.viewing == nil and text("CardValueAll") == "0g" and controls.SessionL
 for i = 1, 2 do
     app:SetRecording(true)
     loot("Me", item, i, LOOT_TYPE_ITEM, true)
-    app:ResetSession()
+    app:StopSession()
 end
 assert(#app.sv.history == 3 and app.sv.history[1].items == 2, "newest run first")
 click("HistoryToggle")
@@ -254,6 +274,33 @@ assert(app.view == "loot")
 local runs = {}
 for i = 1, 30 do SessionLootModel.Archive(runs, { id = i }, 25) end
 assert(#runs == 25 and runs[1].id == 30 and runs[25].id == 6, "history is capped")
+
+-- Stacking and discarding
+app:SetRecording(true)
+loot("Me", item, 2, LOOT_TYPE_ITEM, true)
+loot("Friend", item, 5, LOOT_TYPE_ITEM, false)
+loot("Me", item, 1, LOOT_TYPE_ITEM, true)
+assert(not controls.SessionLootRow3.hidden and controls.SessionLootRow4.hidden, "three separate drops")
+click("Stack")
+assert(app.sv.stack and caption("Stack") == "Stack items: On")
+assert(not controls.SessionLootRow2.hidden and controls.SessionLootRow3.hidden, "stacked per looter")
+assert(text("Qty1") ~= text("Qty2"), "stacks have their own quantities")
+assert(text("CardValueAll") == "804g", "stacking does not change totals")
+assert(text("FilterSummary") == "Showing 1 - 2 of 2 stacks", text("FilterSummary"))
+click("Stack")
+assert(not app.sv.stack and controls.SessionLootRow3.hidden == false)
+click("Reset")
+click("Reset")
+assert(#app.sv.entries == 0 and #app.sv.history == 0, "discard throws the session away")
+
+local stacked = SessionLootModel.Stack({
+    { link = "a", ownerKey = "x", quantity = 2, time = 5, name = "A" },
+    { link = "b", ownerKey = "x", quantity = 1, time = 4, name = "B" },
+    { link = "a", ownerKey = "x", quantity = 3, time = 3, name = "A" },
+    { link = "a", ownerKey = "y", quantity = 1, time = 2, name = "A" },
+})
+assert(#stacked == 3 and stacked[1].quantity == 5 and stacked[1].time == 5 and stacked[1].drops == 2)
+assert(stacked[2].link == "b" and stacked[3].ownerKey == "y", "first appearance order")
 
 -- TTC problems
 click("Record")

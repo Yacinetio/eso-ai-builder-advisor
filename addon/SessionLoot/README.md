@@ -10,13 +10,13 @@ Then enable **Session Loot** in the ESO Add-Ons menu (or type `/reloadui` if you
 
 Click the round **loot button** at the right edge of the screen (drag it anywhere), or type `/sloot` (or `/sessionloot`), then press **Start**. A new install starts paused. The button has a green dot while recording and an amber dot while paused; hover it for a summary.
 
-**Pause** stops recording without clearing the session. **Reset session** requires a second click, saves the session to History, clears it and pauses recording; press **Start** to start a new one. The session and recording state persist across UI reloads and logouts.
+**Pause** stops recording without clearing the session. **Stop** saves the session to History (if it has loot), clears it and pauses recording; press **Start** to begin a new one. **Discard session** requires a second click and throws the session away without saving. The session and recording state persist across UI reloads and logouts.
 
-The session timer counts elapsed wall-clock time while recording is on and stops while paused. It continues across reloads and while logged out, so pause before logging out if you want to exclude that time. Reset clears the timer.
+The session timer counts elapsed wall-clock time while recording is on and stops while paused. It continues across reloads and while logged out, so pause before logging out if you want to exclude that time. Stop and Discard clear the timer.
 
 ## History
 
-**Reset session** no longer throws the loot away: if the session has any loot it is saved first. Press **History** in the window header to see your saved runs (date, duration, drops, items and value; the last 25 are kept).
+**Stop** does not throw the loot away: if the session has any loot it is saved first. Press **History** in the window header to see your saved runs (date, duration, drops, items and value; the last 25 are kept).
 
 - **View** opens a saved run in the normal loot table, read only, with the same sorting, search and filters. Press **Back to live session** to return.
 - **Delete** removes one saved run. **Clear history** removes all of them (click twice to confirm).
@@ -36,7 +36,7 @@ If LibAddonMenu-2.0 is installed, the same options are also in the game's Settin
 ## Using the window
 
 - The table scrolls with the **mouse wheel** or by dragging the scroll bar on its right; there are no pages. Click a **column title** (Item, Qty, Looter, TTC avg, Value, When) to sort by it, and click it again to reverse the order. The default is newest first.
-- Search by item or looter, use the **Looter**, **Quality** and **Min price** chips (click to cycle). Hover an item for its tooltip.
+- Search by item or looter. The **Looter** drop-down picks Everyone, Only me, Team only, or one specific player. **Quality** and **Min price** are chips you click to cycle. **Stack items** merges identical items into one row per looter (summed quantity, newest time). Hover an item for its tooltip.
 - **Hide** hides a teammate's rows locally; **Unhide all** restores them. It does not delete their loot or change the overall totals.
 - **Whisper** opens an unsent message to a looter. Review and send the message yourself.
 - **My loot** and **All loot** are totals for the full session; **Shown** is the filtered total. All use TTC's average unit price multiplied by quantity. Unpriced quantities are shown separately and excluded, not treated as known zero-value items; `--` means no price is known. Prices are estimates from the local TTC data and can be stale or missing; bound items are not necessarily saleable.
