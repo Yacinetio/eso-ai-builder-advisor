@@ -1,8 +1,8 @@
 ## Title: Session Loot
 ## Description: Track your loot and your group's loot with prices (Tamriel Trade Centre). Loot button, history of runs, stacking and filters.
 ## Author: Garokt
-## Version: 0.5.0
-## AddOnVersion: 5
+## Version: 0.5.1
+## AddOnVersion: 6
 ## APIVersion: 101050
 ## SavedVariables: SessionLootSavedVariables
 ## OptionalDependsOn: TamrielTradeCentre LibAddonMenu-2.0

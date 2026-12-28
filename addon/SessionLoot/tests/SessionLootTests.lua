@@ -222,7 +222,7 @@ assert(caption("Quality") == "Quality: White+")
 controls.SessionLootTip1.handlers.OnMouseEnter(controls.SessionLootTip1)
 assert(#tooltips == 1 and tooltips[1] == ItemTooltip, "item tooltip")
 
--- Stop saves the session in the history
+-- Stop saves the session in the history and keeps it on screen
 assert(controls.SessionLootStop.enabled, "stop is available with loot")
 click("Reset")
 assert(#app.sv.entries == 3, "discard asks for confirmation")
@@ -230,15 +230,24 @@ assert(caption("Reset") == "Click again to discard")
 click("Stop")
 assert(caption("Reset") == "Discard session" and #app.sv.history == 1, "stop saved and cleared the confirm")
 local savedEntries = app.sv.history[1].entries
-assert(#app.sv.entries == 0 and not app.sv.recording, "stop clears and pauses")
-assert(text("Timer") == "00:00:00", "stop clears timer")
-assert(controls.SessionLootStop.enabled == false, "stop is disabled when idle")
-assert(controls.SessionLootLauncherDot.color[1] > 0.8, "launcher dot is amber while paused")
+assert(#app.sv.entries == 3 and not app.sv.recording and app.sv.stopped, "stop keeps the session and ends recording")
+assert(text("Name1") == "Wax" and not controls.SessionLootRow1.hidden, "stopped session stays in the table")
+assert(text("CardValueAll") == "503g", "stopped session keeps its totals")
+assert(text("Timer") == "01:01:02", "stopped timer is frozen")
+assert(text("PillLabel") == "STOPPED" and caption("Record") == "New session")
+assert(controls.SessionLootStop.enabled == false, "stop is disabled once stopped")
+assert(controls.SessionLootLauncherDot.color[1] > 0.8, "launcher dot is amber while not recording")
 assert(#savedEntries == 3, "stop saves the run")
 assert(app.sv.history[1].drops == 3 and app.sv.history[1].items == 9 and app.sv.history[1].total == 502.5)
+loot("Me", item, 1, LOOT_TYPE_ITEM, true)
+assert(#app.sv.entries == 3, "nothing is recorded after stop")
+click("Record")
+assert(app.sv.recording and not app.sv.stopped and #app.sv.entries == 0 and #app.sv.history == 1, "new session starts empty, history kept")
+assert(text("Timer") == "00:00:00" and caption("Record") == "Pause")
+app:SetRecording(false)
 app.minPrice, app.quality = 0, 0
 app:StopSession()
-assert(#app.sv.history == 1, "an empty session is not saved")
+assert(#app.sv.history == 1 and not app.sv.stopped, "an empty session is not saved")
 
 -- History page
 click("HistoryToggle")

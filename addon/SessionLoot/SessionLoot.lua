@@ -15,7 +15,7 @@ local ROW_H = 30
 local HIST_ROWS, HIST_ROW_H = 11, 42
 local HISTORY_LIMIT = 25
 local ICON = "/esoui/art/mainmenu/menubar_inventory_up.dds"
-local VERSION = "0.5.0"
+local VERSION = "0.5.1"
 local SUPPORT_ACCOUNT = "@Garokt"
 local CROWN_ICON = "/esoui/art/mainmenu/menubar_crownstore_up.dds"
 
@@ -265,6 +265,11 @@ end
 
 function app:SetRecording(on)
     local now = GetTimeStamp()
+    if on and self.sv.stopped then
+        -- A stopped session is already in History: starting again begins a fresh one.
+        self.sv.entries, self.sv.elapsedSeconds, self.sv.stopped = {}, 0, false
+        self.hidden, self.owner, self.scroll = {}, "all", 0
+    end
     if on and not self.sv.recording then
         self.sv.startedAt = now
         self.sv.recording = true
@@ -298,13 +303,18 @@ function app:SaveRun()
     }, HISTORY_LIMIT)
 end
 
--- Ends the session and keeps it in History; Reset throws it away instead.
+-- Ends the run and saves it to History, but leaves it on screen. Start then begins a new one; Discard clears it.
 function app:StopSession()
-    local saved = #self.sv.entries > 0
-    if saved then self:SaveRun() end
-    self:ClearSession()
-    say(saved and "Session stopped and saved to History. Press Start to record a new one."
-        or "Session stopped. Press Start to record a new one.")
+    if #self.sv.entries == 0 then
+        self:ClearSession()
+        say("Session stopped. Press Start to record a new one.")
+        return
+    end
+    self:SetRecording(false)
+    self:SaveRun()
+    self.sv.stopped = true
+    say("Session stopped and saved to History. It stays here until you press New session or Discard.")
+    self:Refresh()
 end
 
 function app:ResetSession()
@@ -315,6 +325,7 @@ end
 function app:ClearSession()
     self.sv.entries = {}
     self.sv.recording = false
+    self.sv.stopped = false
     self.sv.elapsedSeconds = 0
     self.sv.startedAt = nil
     self.hidden, self.owner, self.scroll = {}, "all", 0
@@ -608,14 +619,15 @@ function app:Refresh()
     local filteredTotal, filteredCount, filteredUnpriced = M.Summarize(filtered, priceProvider, prices)
     self.filtered, self.prices = filtered, prices
 
-    local recording = sv.recording
-    self.pill.label:SetText(recording and "RECORDING" or "PAUSED")
-    self.pill.label:SetColor(unpack(recording and C.ok or C.warn))
-    self.pill:SetEdgeColor(unpack(recording and C.ok or C.warn))
+    local recording, stopped = sv.recording, sv.stopped
+    self.pill.label:SetText(recording and "RECORDING" or (stopped and "STOPPED" or "PAUSED"))
+    local pillColor = recording and C.ok or (stopped and C.muted or C.warn)
+    self.pill.label:SetColor(unpack(pillColor))
+    self.pill:SetEdgeColor(unpack(pillColor))
     local elapsed = self:RefreshTimer()
-    setButton(self.recordButton, recording and "Pause" or (elapsed > 0 and "Resume" or "Start"),
+    setButton(self.recordButton, recording and "Pause" or (stopped and "New session" or (elapsed > 0 and "Resume" or "Start")),
         recording and "secondary" or "primary", not viewing)
-    setButton(self.stopButton, nil, nil, not viewing and (recording or elapsed > 0 or #entries > 0))
+    setButton(self.stopButton, nil, nil, not viewing and not stopped and (recording or elapsed > 0 or #entries > 0))
     setButton(self.resetButton, self.confirmReset and "Click again to discard" or "Discard session",
         self.confirmReset and "danger" or "ghost", not viewing)
     self.liveButton:SetHidden(not viewing)
@@ -1108,7 +1120,7 @@ function app:BuildLauncher()
     launcher:SetHandler("OnMouseEnter", function(c)
         frame:SetCenterColor(unpack(C.cardHover))
         local total, count, unpriced = M.Summarize(self.sv.entries, priceProvider)
-        local state = self.sv.recording and "Recording" or "Paused"
+        local state = self.sv.recording and "Recording" or (self.sv.stopped and "Stopped" or "Paused")
         InitializeTooltip(InformationTooltip, c, LEFT, -6, 0)
         SetTooltipText(InformationTooltip, "Session Loot  -  " .. state .. "\n" .. money(total, unpriced) .. ", " ..
             plural(count, "item") .. "\n|c9AA3A8Click to open, drag to move.|r")
@@ -1217,6 +1229,7 @@ local function loaded(_, addon)
     })
     app.sv.history = app.sv.history or {}
     if app.sv.settings.autoStart and not app.sv.recording then
+        if app.sv.stopped then app.sv.entries, app.sv.elapsedSeconds, app.sv.stopped = {}, 0, false end
         app.sv.startedAt = GetTimeStamp()
         app.sv.recording = true
     end

@@ -3,7 +3,7 @@
 Upload at <https://www.esoui.com/downloads/> → **Upload AddOn** (account with a verified email needed). Minion shows the addon after ESOUI approves it. The addon folder name, the manifest name and the zip's single top folder must all be `SessionLoot`.
 
 ## Files to upload
-- **File:** `release\SessionLoot-0.5.0.zip`. Rebuild it after any change with `powershell -File scripts\package-addon.ps1 -Addon SessionLoot` (tests and `Install.bat` are left out automatically).
+- **File:** `release\SessionLoot-0.5.1.zip`. Rebuild it after any change with `powershell -File scripts\package-addon.ps1 -Addon SessionLoot` (tests and `Install.bat` are left out automatically).
 - **Images:** take in-game screenshots of the loot window, the History page and the Support page.
 
 ## Form fields
@@ -11,7 +11,7 @@ Upload at <https://www.esoui.com/downloads/> → **Upload AddOn** (account with 
 | Field | Value |
 |---|---|
 | Title | Session Loot |
-| Version | 0.5.0 (must equal `## Version:` in `SessionLoot.txt`) |
+| Version | 0.5.1 (must equal `## Version:` in `SessionLoot.txt`) |
 | Category | Miscellaneous (or Inventory / Bags, Bank, Loot if offered) |
 | Compatibility | Current game version; `## APIVersion:` is `101050`. Update it after each ESO patch |
 | Required add-ons | None |
@@ -29,7 +29,7 @@ Upload at <https://www.esoui.com/downloads/> → **Upload AddOn** (account with 
 [size="4"][b]Features[/b][/size]
 [list]
 [*]Your loot, the group's loot and a "shown with filters" total, priced with Tamriel Trade Centre averages.
-[*]Start, Pause and Stop. Stop saves the run to History; Discard throws it away.
+[*]Start, Pause and Stop. Stop saves the run to History and keeps it on screen; New session starts a fresh one, Discard throws it away.
 [*]History of your last 25 runs, with view, delete and clear.
 [*]Sort by item, quantity, looter, price, value or time. Scroll with the mouse wheel, no pages.
 [*]Stack identical items per looter.

@@ -10,13 +10,13 @@ Then enable **Session Loot** in the ESO Add-Ons menu (or type `/reloadui` if you
 
 Click the round **loot button** at the right edge of the screen (drag it anywhere), or type `/sloot` (or `/sessionloot`), then press **Start**. A new install starts paused. The button has a green dot while recording and an amber dot while paused; hover it for a summary.
 
-**Pause** stops recording without clearing the session. **Stop** saves the session to History (if it has loot), clears it and pauses recording; press **Start** to begin a new one. **Discard session** requires a second click and throws the session away without saving. The session and recording state persist across UI reloads and logouts.
+**Pause** stops recording and **Resume** continues the same session. **Stop** ends the run and saves it to History, but the session stays on screen (state STOPPED, timer frozen) so you can keep reading it. Press **New session** (the Start button) to begin a fresh one, or **Discard session** (second click to confirm) to clear it without starting. Discard on a running session does not save it. The session and recording state persist across UI reloads and logouts.
 
-The session timer counts elapsed wall-clock time while recording is on and stops while paused. It continues across reloads and while logged out, so pause before logging out if you want to exclude that time. Stop and Discard clear the timer.
+The session timer counts elapsed wall-clock time while recording is on and stops while paused. It continues across reloads and while logged out, so pause before logging out if you want to exclude that time. Pause and Resume keep the timer; Discard clears it, and so does starting a new session after Stop.
 
 ## History
 
-**Stop** does not throw the loot away: if the session has any loot it is saved first. Press **History** in the window header to see your saved runs (date, duration, drops, items and value; the last 25 are kept).
+**Stop** does not throw the loot away: the run is saved to History and also stays on screen. Press **History** in the window header to see your saved runs (date, duration, drops, items and value; the last 25 are kept).
 
 - **View** opens a saved run in the normal loot table, read only, with the same sorting, search and filters. Press **Back to live session** to return.
 - **Delete** removes one saved run. **Clear history** removes all of them (click twice to confirm).
