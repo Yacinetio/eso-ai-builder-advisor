@@ -52,6 +52,7 @@ function EVENT_MANAGER:UnregisterForUpdate(name) self.updates[name] = nil end
 ZO_SavedVars = {}
 function ZO_SavedVars:NewAccountWide(_, _, _, defaults) return defaults end
 SLASH_COMMANDS = {}
+function ZO_CreateStringId(id, text) _G[id] = text end
 local messages = {}
 function d(text) messages[#messages + 1] = text end
 function GetDisplayName() return "@me" end
@@ -379,6 +380,27 @@ assert(app.sv.settings.showIcon == false and controls.SessionLootLauncher.hidden
 SLASH_COMMANDS["/sloot"]("icon")
 assert(app.sv.settings.showIcon, "/sloot icon shows")
 
+-- Key bindings
+assert(SI_BINDING_NAME_SESSIONLOOT_TOGGLE_WINDOW and SI_BINDING_NAME_SESSIONLOOT_TOGGLE_RECORDING, "binding names exist")
+local bindings = io.open("SessionLoot/Bindings.xml"):read("a")
+assert(bindings:find("SESSIONLOOT_TOGGLE_WINDOW", 1, true) and bindings:find("SessionLoot:Toggle()", 1, true))
+assert(bindings:find("SESSIONLOOT_TOGGLE_RECORDING", 1, true) and bindings:find("SessionLoot:ToggleRecording()", 1, true))
+app:Open("settings")
+assert(text("KeyValue1") == "Not set" and text("KeyValue2") == "Not set", "unbound keys")
+function ZO_Keybindings_GetBindingStringFromAction(action) return action:find("WINDOW") and "F9" or "Shift+F9" end
+app:Open("settings")
+assert(text("KeyValue1") == "F9" and text("KeyValue2") == "Shift+F9", "shows the assigned keys")
+local before = app.sv.recording
+app:ToggleRecording()
+assert(app.sv.recording ~= before and messages[#messages]:find("Recording", 1, true), "binding toggles recording")
+app:ToggleRecording()
+assert(app.sv.recording == before)
+local shownMenu
+function SCENE_MANAGER:Show(scene) shownMenu = scene end
+click("SettingKeys")
+assert(app.window.hidden and shownMenu == "gameMenuInGame" and messages[#messages]:find("Keybindings", 1, true), "set keys opens the menu")
+SCENE_MANAGER.Show = nil
+app:Open("settings")
 -- Support tab
 SLASH_COMMANDS["/sloot"]("support")
 assert(app.view == "support" and not controls.SessionLootSupportView.hidden and controls.SessionLootMain.hidden)

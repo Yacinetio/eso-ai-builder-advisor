@@ -1,0 +1,12 @@
+<Bindings>
+    <Layer name="SI_KEYBINDINGS_LAYER_GENERAL">
+        <Category name="Session Loot">
+            <Action name="SESSIONLOOT_TOGGLE_WINDOW">
+                <Down>if SessionLoot then SessionLoot:Toggle() end</Down>
+            </Action>
+            <Action name="SESSIONLOOT_TOGGLE_RECORDING">
+                <Down>if SessionLoot then SessionLoot:ToggleRecording() end</Down>
+            </Action>
+        </Category>
+    </Layer>
+</Bindings>

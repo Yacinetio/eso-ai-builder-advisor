@@ -41,6 +41,10 @@ If LibAddonMenu-2.0 is installed, the same options are also in the game's Settin
 - **Whisper** opens an unsent message to a looter. Review and send the message yourself.
 - **My loot** and **All loot** are totals for the full session; **Shown** is the filtered total. All use TTC's average unit price multiplied by quantity. Unpriced quantities are shown separately and excluded, not treated as known zero-value items; `--` means no price is known. Prices are estimates from the local TTC data and can be stale or missing; bound items are not necessarily saleable.
 
+## Key bindings
+
+Set your keys in the game menu > **Controls > Keybindings > Session Loot** (the Settings page has a **Set keys** button that opens the game menu and shows the current keys). Two actions are available: open / close the window, and start / pause recording. They are not bound by default, so they never clash with your other keys.
+
 ## Support
 
 Press **Support** in the window header (or type `/sloot support`). It lets you mail gold or send a Crown Store gift to **@Garokt**, or mail an idea or bug report. It is entirely optional.

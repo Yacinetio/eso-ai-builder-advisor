@@ -2,6 +2,10 @@ local NAME = "SessionLoot"
 local M = SessionLootModel
 local unpack = table.unpack or unpack
 
+-- Keybinding labels must exist before Bindings.xml is processed.
+ZO_CreateStringId("SI_BINDING_NAME_SESSIONLOOT_TOGGLE_WINDOW", "Open / close Session Loot")
+ZO_CreateStringId("SI_BINDING_NAME_SESSIONLOOT_TOGGLE_RECORDING", "Start / pause recording")
+
 local ROWS = 14
 local WIDTH, HEIGHT, PAD = 1160, 800, 24
 local CONTENT_W = WIDTH - PAD * 2
@@ -11,7 +15,7 @@ local ROW_H = 30
 local HIST_ROWS, HIST_ROW_H = 11, 42
 local HISTORY_LIMIT = 25
 local ICON = "/esoui/art/mainmenu/menubar_inventory_up.dds"
-local VERSION = "0.4.0"
+local VERSION = "0.5.0"
 local SUPPORT_ACCOUNT = "@Garokt"
 local CROWN_ICON = "/esoui/art/mainmenu/menubar_crownstore_up.dds"
 
@@ -273,6 +277,12 @@ function app:SetRecording(on)
     self:Refresh()
 end
 
+-- Used by the key binding, so it also prints what happened (the window may be closed).
+function app:ToggleRecording()
+    self:SetRecording(not self.sv.recording)
+    say(self.sv.recording and "Recording started." or "Recording paused.")
+end
+
 function app:Entries()
     return self.viewing and self.viewing.entries or self.sv.entries
 end
@@ -455,7 +465,29 @@ function app:ApplySettings()
     self:RefreshLauncher()
 end
 
+-- Text of the key assigned to an action, or nil when it is not bound.
+local function bindingText(action)
+    if ZO_Keybindings_GetBindingStringFromAction then
+        local ok, text = pcall(ZO_Keybindings_GetBindingStringFromAction, action, false, 1)
+        if ok and text and text ~= "" then return text end
+    end
+end
+
+function app:RefreshKeys()
+    if not self.keyLabels then return end
+    for _, entry in ipairs(self.keyLabels) do
+        entry.value:SetText(bindingText(entry.action) or "Not set")
+    end
+end
+
+function app:OpenControls()
+    SCENE_MANAGER:HideTopLevel(self.window)
+    say("Open the game menu > Controls > Keybindings > Session Loot to choose your keys.")
+    pcall(function() SCENE_MANAGER:Show("gameMenuInGame") end)
+end
+
 function app:RefreshSettings()
+    self:RefreshKeys()
     for _, entry in ipairs(self.settingsRows) do
         local row, value = entry.row, self:GetSetting(entry.row)
         if row.kind == "toggle" then
@@ -1027,7 +1059,24 @@ function app:BuildSettings(window)
     label(card, "SettingNamePos", 18, 6, 560, 26, FONT.bold, C.text, TEXT_ALIGN_LEFT, "Loot button position")
     label(card, "SettingDescPos", 18, 32, 600, 20, FONT.small, C.muted, TEXT_ALIGN_LEFT, "Lost the button? Put it back at the right edge of the screen.")
     button(card, "SettingPos", CONTENT_W - 18 - 100, 15, 100, 30, "Reset", "secondary", function() self:ResetLauncherPosition() end)
-    y = y + 76
+    y = y + 68
+
+    -- Key bindings: they live in the game's Controls menu; this shows what is set and opens the menu.
+    local keys = rect(view, "SettingCardKeys", PAD, y, CONTENT_W, 100, C.card, C.edge)
+    label(keys, "SettingNameKeys", 18, 6, 560, 26, FONT.bold, C.text, TEXT_ALIGN_LEFT, "Key bindings")
+    label(keys, "SettingDescKeys", 18, 32, 600, 20, FONT.small, C.muted, TEXT_ALIGN_LEFT,
+        "Pick your keys in Controls > Keybindings > Session Loot.")
+    self.keyLabels = {}
+    local actions = {
+        { action = "SESSIONLOOT_TOGGLE_WINDOW", text = "Open / close window:" },
+        { action = "SESSIONLOOT_TOGGLE_RECORDING", text = "Start / pause recording:" },
+    }
+    for i, item in ipairs(actions) do
+        label(keys, "KeyName" .. i, 18, 52 + (i - 1) * 22, 220, 20, FONT.small, C.muted, TEXT_ALIGN_LEFT, item.text)
+        self.keyLabels[i] = { action = item.action, value = label(keys, "KeyValue" .. i, 240, 52 + (i - 1) * 22, 240, 20, FONT.small, C.gold, TEXT_ALIGN_LEFT) }
+    end
+    button(keys, "SettingKeys", CONTENT_W - 18 - 160, 35, 160, 30, "Set keys", "primary", function() self:OpenControls() end)
+    y = y + 108
     label(view, "SettingsNote", PAD, y, CONTENT_W, 40, FONT.small, C.faint, TEXT_ALIGN_LEFT,
         "Chat commands: /sloot opens or closes the window, /sloot settings opens this page, /sloot icon shows or hides the loot button.")
 end

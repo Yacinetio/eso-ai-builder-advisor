@@ -3,7 +3,7 @@
 Upload at <https://www.esoui.com/downloads/> → **Upload AddOn** (account with a verified email needed). Minion shows the addon after ESOUI approves it. The addon folder name, the manifest name and the zip's single top folder must all be `SessionLoot`.
 
 ## Files to upload
-- **File:** `release\SessionLoot-0.4.0.zip`. Rebuild it after any change with `powershell -File scripts\package-addon.ps1 -Addon SessionLoot` (tests and `Install.bat` are left out automatically).
+- **File:** `release\SessionLoot-0.5.0.zip`. Rebuild it after any change with `powershell -File scripts\package-addon.ps1 -Addon SessionLoot` (tests and `Install.bat` are left out automatically).
 - **Images:** take in-game screenshots of the loot window, the History page and the Support page.
 
 ## Form fields
@@ -11,7 +11,7 @@ Upload at <https://www.esoui.com/downloads/> → **Upload AddOn** (account with 
 | Field | Value |
 |---|---|
 | Title | Session Loot |
-| Version | 0.4.0 (must equal `## Version:` in `SessionLoot.txt`) |
+| Version | 0.5.0 (must equal `## Version:` in `SessionLoot.txt`) |
 | Category | Miscellaneous (or Inventory / Bags, Bank, Loot if offered) |
 | Compatibility | Current game version; `## APIVersion:` is `101050`. Update it after each ESO patch |
 | Required add-ons | None |
