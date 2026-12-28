@@ -379,6 +379,33 @@ assert(app.sv.settings.showIcon == false and controls.SessionLootLauncher.hidden
 SLASH_COMMANDS["/sloot"]("icon")
 assert(app.sv.settings.showIcon, "/sloot icon shows")
 
+-- Support tab
+SLASH_COMMANDS["/sloot"]("support")
+assert(app.view == "support" and not controls.SessionLootSupportView.hidden and controls.SessionLootMain.hidden)
+assert(caption("SupportToggle") == "Back" and text("ThanksAccount") == "@Garokt")
+local mails = {}
+click("SupportMail")
+assert(app.window.hidden and messages[#messages]:find("@Garokt", 1, true), "manual mail help without a mail window")
+app:Open("support")
+MAIL_SEND = { ComposeMailTo = function(_, to, subject) mails[#mails + 1] = { to = to, subject = subject } end }
+click("SupportMail")
+assert(mails[1].to == "@Garokt" and mails[1].subject:find("Session Loot", 1, true), "compose a mail to the author")
+app:Open("support")
+click("ContactMail")
+assert(mails[2].to == "@Garokt" and mails[2].subject:find("idea", 1, true))
+app:Open("support")
+click("SupportGift")
+assert(app.window.hidden and messages[#messages]:find("Crown Store", 1, true), "gift help")
+local shown
+function SCENE_MANAGER:Show(scene) shown = scene end
+app:Open("support")
+click("SupportGift")
+assert(shown == "market", "opens the Crown Store")
+app:Open("support")
+click("SupportToggle")
+assert(app.view == "loot" and not controls.SessionLootMain.hidden and controls.SessionLootSupportView.hidden)
+app:Toggle()
+assert(app.window.hidden)
 -- Launcher
 controls.SessionLootLauncher.handlers.OnMouseEnter(controls.SessionLootLauncher)
 assert(tooltips[#tooltips] == InformationTooltip, "launcher tooltip")

@@ -1,7 +1,8 @@
 ## Title: Session Loot
-## Description: Track your loot and your group's loot with prices. Has a draggable loot button, a clean window and settings.
-## Author: Deal Radar contributors
+## Description: Track your loot and your group's loot with prices (Tamriel Trade Centre). Loot button, history of runs, stacking and filters.
+## Author: Garokt
 ## Version: 0.4.0
+## AddOnVersion: 4
 ## APIVersion: 101050
 ## SavedVariables: SessionLootSavedVariables
 ## OptionalDependsOn: TamrielTradeCentre LibAddonMenu-2.0

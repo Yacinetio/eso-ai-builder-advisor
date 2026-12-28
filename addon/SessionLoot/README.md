@@ -41,6 +41,10 @@ If LibAddonMenu-2.0 is installed, the same options are also in the game's Settin
 - **Whisper** opens an unsent message to a looter. Review and send the message yourself.
 - **My loot** and **All loot** are totals for the full session; **Shown** is the filtered total. All use TTC's average unit price multiplied by quantity. Unpriced quantities are shown separately and excluded, not treated as known zero-value items; `--` means no price is known. Prices are estimates from the local TTC data and can be stale or missing; bound items are not necessarily saleable.
 
+## Support
+
+Press **Support** in the window header (or type `/sloot support`). It lets you mail gold or send a Crown Store gift to **@Garokt**, or mail an idea or bug report. It is entirely optional.
+
 ## Important limitations
 
 ESO decides which loot events are available to your client. Group loot may be incomplete due to game rules, distance, loot type, or other restrictions; this is not a synchronized or shared session, and it cannot retrieve events that your client did not receive. Only item loot events with an item link are recorded; currency, quest items, and non-item rewards are not tracked. A teammate's character name is used if their account name cannot be resolved from the current group.

@@ -12,6 +12,8 @@ local HIST_ROWS, HIST_ROW_H = 11, 42
 local HISTORY_LIMIT = 25
 local ICON = "/esoui/art/mainmenu/menubar_inventory_up.dds"
 local VERSION = "0.4.0"
+local SUPPORT_ACCOUNT = "@Garokt"
+local CROWN_ICON = "/esoui/art/mainmenu/menubar_crownstore_up.dds"
 
 local app = {
     scroll = 0, histScroll = 0, sortKey = "time", sortDesc = true,
@@ -478,6 +480,8 @@ function app:ShowView(view)
     self.main:SetHidden(view ~= "loot")
     self.settingsView:SetHidden(view ~= "settings")
     self.historyView:SetHidden(view ~= "history")
+    self.supportView:SetHidden(view ~= "support")
+    setButton(self.supportButton, view == "support" and "Back" or "Support", view == "support" and "primary" or "secondary")
     setButton(self.settingsButton, view == "settings" and "Back" or "Settings", view == "settings" and "primary" or "secondary")
     setButton(self.historyButton, view == "history" and "Back" or "History", view == "history" and "primary" or "secondary")
     if view == "settings" then
@@ -697,8 +701,12 @@ function app:BuildHeader(window)
     self.historyButton = button(window, "HistoryToggle", historyX, 16, 92, 32, "History", "secondary", function()
         self:ShowView(self.view == "history" and "loot" or "history")
     end)
-    self.timer = label(window, "Timer", historyX - 8 - 130, 16, 130, 32, FONT.heading, C.text, TEXT_ALIGN_RIGHT, "00:00:00")
-    self.pill = rect(window, "Pill", historyX - 8 - 130 - 8 - 120, 20, 120, 24, C.card, C.warn)
+    local supportX = historyX - 8 - 92
+    self.supportButton = button(window, "SupportToggle", supportX, 16, 92, 32, "Support", "secondary", function()
+        self:ShowView(self.view == "support" and "loot" or "support")
+    end)
+    self.timer = label(window, "Timer", supportX - 8 - 130, 16, 130, 32, FONT.heading, C.text, TEXT_ALIGN_RIGHT, "00:00:00")
+    self.pill = rect(window, "Pill", supportX - 8 - 130 - 8 - 120, 20, 120, 24, C.card, C.warn)
     self.pill.label = label(self.pill, "PillLabel", 0, 0, 120, 24, FONT.small, C.warn, TEXT_ALIGN_CENTER, "PAUSED")
 end
 
@@ -934,6 +942,56 @@ function app:BuildHistory(window)
         "View opens a saved run in the loot table (read only). Delete removes one run. Clear history removes all of them.")
 end
 
+-- Opens a mail to the author (or tells the player how to send one by hand).
+function app:SupportByMail()
+    SCENE_MANAGER:HideTopLevel(self.window)
+    if MAIL_SEND and type(MAIL_SEND.ComposeMailTo) == "function" then
+        MAIL_SEND:ComposeMailTo(SUPPORT_ACCOUNT, "Session Loot - thank you")
+    else
+        say("Open your mailbox and send a mail to " .. SUPPORT_ACCOUNT .. " with the gold you want to give. Thank you!")
+    end
+end
+
+function app:SupportByGift()
+    SCENE_MANAGER:HideTopLevel(self.window)
+    say("In the Crown Store, pick an item, press Gift and enter " .. SUPPORT_ACCOUNT .. " as the recipient. Thank you!")
+    local opened = pcall(function() SCENE_MANAGER:Show("market") end)
+    if not opened then say("Open the Crown Store from the main menu.") end
+end
+
+function app:BuildSupport(window)
+    local view = make(window, "SupportView", CT_CONTROL, 0, HEADER_H, WIDTH, HEIGHT - HEADER_H)
+    view:SetHidden(true)
+    self.supportView = view
+    label(view, "SupportTitle", PAD, 14, 400, 30, FONT.heading, C.gold, TEXT_ALIGN_LEFT, "SUPPORT")
+    label(view, "SupportHint", PAD + 120, 14, 700, 30, FONT.small, C.muted, TEXT_ALIGN_LEFT, "Optional. The addon is free and stays free.")
+
+    local card = rect(view, "ThanksCard", PAD, 58, CONTENT_W, 220, C.card, C.edge)
+    local icon = make(card, "ThanksIcon", CT_TEXTURE, 24, 24, 48, 48)
+    icon:SetTexture(CROWN_ICON)
+    icon:SetColor(unpack(C.gold))
+    label(card, "ThanksTitle", 92, 22, 700, 30, FONT.heading, C.text, TEXT_ALIGN_LEFT, "Thank the author")
+    label(card, "ThanksBody", 92, 60, CONTENT_W - 130, 70, FONT.body, C.muted, TEXT_ALIGN_LEFT,
+        "Session Loot is made in spare time. If it helped you, you can send some gold by mail or gift something from the Crown Store to "
+        .. SUPPORT_ACCOUNT .. ". Thank you!")
+    self.supportAccount = label(card, "ThanksAccount", 92, 134, 300, 30, FONT.heading, C.gold, TEXT_ALIGN_LEFT, SUPPORT_ACCOUNT)
+    button(card, "SupportMail", 92, 170, 190, 34, "Mail gold", "primary", function() self:SupportByMail() end)
+    button(card, "SupportGift", 292, 170, 210, 34, "Crown Store gift", "secondary", function() self:SupportByGift() end)
+
+    local contact = rect(view, "ContactCard", PAD, 296, CONTENT_W, 130, C.card, C.edge)
+    label(contact, "ContactTitle", 24, 16, 700, 30, FONT.heading, C.text, TEXT_ALIGN_LEFT, "Ideas, enhancements and bugs")
+    label(contact, "ContactBody", 24, 54, CONTENT_W - 48, 30, FONT.body, C.muted, TEXT_ALIGN_LEFT,
+        "Send an in-game mail to " .. SUPPORT_ACCOUNT .. " or open an issue on GitHub (Yacinetio/eso-ai-builder-advisor).")
+    button(contact, "ContactMail", 24, 86, 190, 34, "Mail an idea", "secondary", function()
+        SCENE_MANAGER:HideTopLevel(self.window)
+        if MAIL_SEND and type(MAIL_SEND.ComposeMailTo) == "function" then
+            MAIL_SEND:ComposeMailTo(SUPPORT_ACCOUNT, "Session Loot - idea")
+        else
+            say("Open your mailbox and send a mail to " .. SUPPORT_ACCOUNT .. ". Thank you!")
+        end
+    end)
+end
+
 function app:BuildSettings(window)
     local view = make(window, "SettingsView", CT_CONTROL, 0, HEADER_H, WIDTH, HEIGHT - HEADER_H)
     view:SetHidden(true)
@@ -1046,6 +1104,7 @@ function app:CreateUI()
     self:BuildMain(window)
     self:BuildHistory(window)
     self:BuildSettings(window)
+    self:BuildSupport(window)
     self:BuildLauncher()
     SCENE_MANAGER:RegisterTopLevel(window, false)
     self:ApplySettings()
@@ -1125,6 +1184,8 @@ local function loaded(_, addon)
         local command = string.lower(args or "")
         if command == "settings" then
             app:Open("settings")
+        elseif command == "support" then
+            app:Open("support")
         elseif command == "icon" then
             app:SetSetting("showIcon", not app.sv.settings.showIcon)
             say(app.sv.settings.showIcon and "Loot button shown." or "Loot button hidden. Type /sloot icon to show it again.")
